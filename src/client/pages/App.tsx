@@ -338,7 +338,9 @@ export function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [showLimitedPassword, setShowLimitedPassword] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   useEffect(() => { fetchCurrentUser().then((result) => setAuthUser(result.user)).catch(() => setAuthUser(null)).finally(() => setAuthLoading(false)); }, []);
+  useEffect(() => { fetchAuthMode().then((res) => setOidcEnabled(Boolean(res?.oidcEnabled))).catch(() => setOidcEnabled(false)); }, []);
   useEffect(() => {
     const refresh = () => { void fetchCurrentUser().then((result) => setAuthUser(result.user)).catch(() => setAuthUser(null)); };
     window.addEventListener("permissions-changed", refresh);
@@ -1370,14 +1372,16 @@ export function App() {
                   Archived Users
                 </button>
               </div>
-              <button
-                type="button"
-                className="primary sync-button"
-                style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#0f766e", border: "none", color: "#ffffff", padding: "8px 18px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "0.875rem" }}
-                onClick={() => window.dispatchEvent(new CustomEvent("trigger-create-user"))}
-              >
-                <Plus size={16} /> <span>Create User</span>
-              </button>
+              {!oidcEnabled ? (
+                <button
+                  type="button"
+                  className="primary sync-button"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#0f766e", border: "none", color: "#ffffff", padding: "8px 18px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "0.875rem" }}
+                  onClick={() => window.dispatchEvent(new CustomEvent("trigger-create-user"))}
+                >
+                  <Plus size={16} /> <span>Create User</span>
+                </button>
+              ) : null}
             </div>
           ) : view === "audit-log" ? (
             <div className="topbar-action-slot" style={{ display: "flex", alignItems: "center" }}>

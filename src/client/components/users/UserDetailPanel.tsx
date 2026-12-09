@@ -205,8 +205,8 @@ export function UserDetailPanel({
           <dd>{user.permissions?.length || 0} assigned</dd>
         </div>
         <div>
-          <dt>Password</dt>
-          <dd>{user.mustChangePassword ? "Must Change" : "Current"}</dd>
+          <dt>{oidcEnabled ? "Auth Source" : "Password"}</dt>
+          <dd>{oidcEnabled ? "Central OIDC" : user.mustChangePassword ? "Must Change" : "Current"}</dd>
         </div>
         <div>
           <dt>Last Login</dt>
@@ -288,15 +288,17 @@ export function UserDetailPanel({
           >
             {user.isActive ? "Deactivate" : "Activate"}
           </button>
-          <button
-            type="button"
-            className="button"
-            disabled={isSelf || oidcEnabled}
-            title={oidcEnabled ? "Password dikelola di Central OIDC" : isSelf ? "Use Change Password to update your own credentials" : ""}
-            onClick={onResetPassword}
-          >
-            Reset Password
-          </button>
+          {!oidcEnabled && (
+            <button
+              type="button"
+              className="button"
+              disabled={isSelf}
+              title={isSelf ? "Use Change Password to update your own credentials" : ""}
+              onClick={onResetPassword}
+            >
+              Reset Password
+            </button>
+          )}
           <button type="button" className="button" onClick={onRevokeSessions}>Force Logout</button>
           <button
             type="button"
