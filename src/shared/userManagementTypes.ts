@@ -34,6 +34,7 @@ export type ManagedUser = {
   permissions: PermissionKey[];
   isActive: boolean;
   mustChangePassword: boolean;
+  authSource?: string | null;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;

@@ -206,7 +206,15 @@ export function UserDetailPanel({
         </div>
         <div>
           <dt>{oidcEnabled ? "Auth Source" : "Password"}</dt>
-          <dd>{oidcEnabled ? "Central OIDC" : user.mustChangePassword ? "Must Change" : "Current"}</dd>
+          <dd>
+            {oidcEnabled
+              ? user.authSource === "oidc"
+                ? "Central OIDC (Synced)"
+                : "Pending OIDC Login"
+              : user.mustChangePassword
+                ? "Must Change"
+                : "Current"}
+          </dd>
         </div>
         <div>
           <dt>Last Login</dt>

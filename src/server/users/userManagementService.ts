@@ -76,6 +76,7 @@ function toManagedUser(row: any): ManagedUser {
     permissions: Array.isArray(row.permissions) ? row.permissions : [],
     isActive: Boolean(row.is_active),
     mustChangePassword: Boolean(row.must_change_password),
+    authSource: row.auth_source ?? null,
     lastLoginAt: nullableIso(row.last_login_at),
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
@@ -127,7 +128,7 @@ async function getTargetForUpdate(
   userId: number
 ): Promise<any> {
   const result = await client.query(
-    `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password,
+    `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password, u.auth_source,
             u.last_login_at, u.created_at, u.updated_at, u.deleted_at,
             u.deleted_by_snapshot, u.delete_reason, u.person_id,
             ARRAY(SELECT permission_key FROM app_user_permissions WHERE user_id = u.id ORDER BY permission_key) AS permissions,
@@ -152,7 +153,7 @@ async function getManagedUserById(
   userId: number
 ): Promise<ManagedUser> {
   const result = await client.query(
-    `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password,
+    `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password, u.auth_source,
             u.last_login_at, u.created_at, u.updated_at, u.deleted_at,
             u.deleted_by_snapshot, u.delete_reason, u.person_id,
             ARRAY(SELECT permission_key FROM app_user_permissions WHERE user_id = u.id ORDER BY permission_key) AS permissions,
@@ -283,7 +284,7 @@ export function createUserManagementService(
     );
     const pageValues = [...values, pageSize, (page - 1) * pageSize];
     const rows = await database.query(
-      `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password,
+      `SELECT u.id, u.username, u.role, u.is_active, u.must_change_password, u.auth_source,
               u.last_login_at, u.created_at, u.updated_at, u.deleted_at,
               u.deleted_by_snapshot, u.delete_reason, u.person_id,
             ARRAY(SELECT permission_key FROM app_user_permissions WHERE user_id = u.id ORDER BY permission_key) AS permissions,
