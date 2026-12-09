@@ -100,7 +100,7 @@ export async function getProjectDetail(id: number): Promise<ProjectDetail> {
       `, [projectId, project.projectKey])
     : await pool.query(`
         SELECT l.id AS link_id, h.id AS issue_id,
-               upper(trim(h.counter_module_code)) || '-' || h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
+               h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
                h.issue_name, h.issue_status,
                h.requester_name_snapshot AS requester_name,
                h.abaper_name_snapshot AS abaper_name,
@@ -139,7 +139,7 @@ export async function searchProjectIssueOptions(
   const params: unknown[] = [`%${query.trim().toUpperCase()}%`, excludeProjectId || null];
   const { rows } = await pool.query(`
     SELECT h.id AS issue_id,
-           upper(trim(h.counter_module_code)) || '-' || h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
+           h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
            h.issue_name, h.issue_status,
            h.requester_name_snapshot AS requester_name,
            h.abaper_name_snapshot AS abaper_name,
@@ -245,7 +245,7 @@ export async function saveProject(payload: ProjectSavePayload, actor: AuthUser):
     const selectedIssues = normalized.issueIds.length
       ? await client.query(`
           SELECT id,
-                 upper(trim(counter_module_code)) || '-' || issue_no::text || '-' || sub_issue_no AS issue_key,
+                 issue_no::text || '-' || sub_issue_no AS issue_key,
                  issue_name, issue_status
           FROM issue_headers
           WHERE id = ANY($1::bigint[])
@@ -367,7 +367,7 @@ export async function saveProject(payload: ProjectSavePayload, actor: AuthUser):
           relation_status, linked_by_user_id, linked_by_snapshot
         )
         SELECT $1, issue.id, $3, $4,
-               upper(trim(issue.counter_module_code)) || '-' || issue.issue_no::text || '-' || issue.sub_issue_no,
+               issue.issue_no::text || '-' || issue.sub_issue_no,
                issue.issue_name, issue.issue_status,
                'active', $5, $6
         FROM issue_headers issue

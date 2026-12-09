@@ -2380,7 +2380,7 @@ export function App() {
                   }}
                 >
                   <Tag size={14} color="#0f766e" />
-                  <span>Next issue preview: <strong>{createCounterModule || authUser?.oidcModules?.[0] || "ABAP"}-{nextIssueNo || "..."}-01</strong></span>
+                  <span>Next issue preview: <strong>{nextIssueNo || "..."}-01</strong></span>
                   {(authUser?.oidcModules?.length || 0) > 1 ? (
                     <button
                       type="button"
@@ -6879,8 +6879,7 @@ function IssueEditor({
   const prdReady = Boolean(primaryCr?.prd_import_date || primaryLifecycle === "in_prd");
   const displayedIssueNo = mode === "create" && createMode === "new" ? nextIssueNo || "" : form.issueNo || "";
   const displayedSubIssueNo = form.subIssueNo || "01";
-  const effectiveCounterModule = detail?.issue?.counter_module_code || form.counterModuleCode || counterModuleCode || "ABAP";
-  const issueKey = detail?.issue?.issue_key || [effectiveCounterModule, displayedIssueNo, displayedSubIssueNo].filter(Boolean).join("-");
+  const issueKey = detail?.issue?.issue_key || [displayedIssueNo, displayedSubIssueNo].filter(Boolean).join("-");
   const isCancelled = (detail?.issue?.issue_status || form.sourceIssueStatus) === "cancelled";
   const formDisabled = mode === "change" && isCancelled;
   const canIssue = (key: PermissionKey) => can(accessUser, key);

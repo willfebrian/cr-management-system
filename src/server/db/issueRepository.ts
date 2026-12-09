@@ -155,7 +155,7 @@ export async function listIssues(filters: IssueFilters = {}) {
       h.counter_module_code,
       h.issue_no,
       h.sub_issue_no,
-      upper(trim(h.counter_module_code)) || '-' || h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
+      h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
       h.issue_name,
       h.requester_name_snapshot,
       h.abaper_name_snapshot,
@@ -726,7 +726,7 @@ export async function getIssueDetail(id: number) {
         counter_module_code,
         issue_no,
         sub_issue_no,
-        upper(trim(counter_module_code)) || '-' || issue_no::text || '-' || sub_issue_no AS issue_key,
+        issue_no::text || '-' || sub_issue_no AS issue_key,
         issue_name,
         requester_name_snapshot,
         problem_analysis,
@@ -965,7 +965,7 @@ export async function getNextIssueNumber(moduleCode?: string) {
   return {
     issueNo,
     counterModuleCode,
-    issueKey: `${counterModuleCode}-${issueNo}-01`
+    issueKey: `${issueNo}-01`
   };
 }
 

@@ -377,7 +377,7 @@ export async function listCrRequests(filters: CrRequestFilters = {}) {
            cr_requests.target_system, cr_requests.category, cr_requests.owner, cr_requests.changed_date, cr_requests.changed_time, cr_requests.updated_at,
            cr_requests.module_id, module.code AS module_code, module.name AS module_name,
            icl.issue_id AS linked_issue_id,
-           CASE WHEN ih.id IS NOT NULL THEN upper(trim(ih.counter_module_code)) || '-' || ih.issue_no || '-' || ih.sub_issue_no ELSE NULL END AS linked_issue_key,
+           CASE WHEN ih.id IS NOT NULL THEN ih.issue_no || '-' || ih.sub_issue_no ELSE NULL END AS linked_issue_key,
            ih.issue_name AS linked_issue_name,
            CASE
              WHEN cr_requests.status_group <> 'released' THEN cr_requests.status_group
