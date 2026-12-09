@@ -8,6 +8,7 @@ import {
   getCrDetailForSystem,
   getDashboard,
   getDashboardStatusTrend,
+  listCrOwners,
   listCrRequests,
 } from "../db/crRepository.js";
 import { cancelIssue, deleteIssue, getIssueDashboardInsights, getIssueDetail, getIssueStatusOptions, getLeaderDashboardInsights, getNextIssueNumber, getNextSubIssueNumber, listIssues, registerIssuePeople, saveIssue, searchIssueCrHelpdesk, searchIssueCrLinks, searchIssuePeople, validateIssuePeople } from "../db/issueRepository.js";
@@ -114,6 +115,13 @@ crRoutes.get("/cr", requirePermission("transport.view"), async (_req, res, next)
   }
 });
 
+crRoutes.get("/cr/owners", requirePermission("transport.view"), async (_req, res, next) => {
+  try {
+    await assertDatabaseConfigured();
+    res.json({ rows: await listCrOwners() });
+  } catch (error) { next(error); }
+});
+
 crRoutes.get("/cr-modules", requirePermission("transport.view"), async (_req, res, next) => {
   try {
     await assertDatabaseConfigured();
@@ -127,10 +135,8 @@ crRoutes.get("/cr/:trkorr", requirePermission("transport.view"), async (req, res
     const system = getSapCrSystem(stringQuery(req.query.sapSystemCode));
     const requestNumber = String(req.params.trkorr).toUpperCase();
     const scoped = await pool.query(`SELECT 1 FROM cr_requests cr
-      LEFT JOIN cr_requests parent ON parent.sap_system_code = cr.sap_system_code AND parent.trkorr = cr.parent_request
-      WHERE cr.sap_system_code = $1 AND cr.trkorr = $2
-        AND upper(COALESCE(parent.owner, cr.owner)) = 'TRSTDEV'`, [system.code, requestNumber]);
-    if (!scoped.rows.length) return res.status(404).json({ message: "CR not found in the TRSTDEV monitoring scope." });
+      WHERE cr.sap_system_code = $1 AND cr.trkorr = $2`, [system.code, requestNumber]);
+    if (!scoped.rows.length) return res.status(404).json({ message: "CR not found." });
     res.json(await getCrDetailForSystem(requestNumber, system.code));
   } catch (error) {
     next(error);

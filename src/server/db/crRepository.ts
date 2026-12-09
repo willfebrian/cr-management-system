@@ -8,7 +8,7 @@ export type CrRepositoryDb = {
 
 export async function getDashboard() {
   const [{ rows: statusRows }, { rows: agingRows }, { rows: landscapeRows }, { rows: funnelRows }, { rows: activityRows }, { rows: syncRows }, { rows: healthRows }] = await Promise.all([
-    pool.query("SELECT status_group, COUNT(*)::int AS count FROM cr_requests WHERE sap_system_code = 'DEV' AND parent_request IS NULL AND upper(owner) = 'TRSTDEV' GROUP BY status_group ORDER BY status_group"),
+    pool.query("SELECT status_group, COUNT(*)::int AS count FROM cr_requests WHERE sap_system_code = 'DEV' AND parent_request IS NULL GROUP BY status_group ORDER BY status_group"),
     pool.query(`
       SELECT
         COUNT(*) FILTER (WHERE status_group = 'outstanding' AND changed_date < current_date - interval '14 days')::int AS older_than_14_days,
@@ -16,7 +16,6 @@ export async function getDashboard() {
       FROM cr_requests
       WHERE sap_system_code = 'DEV'
         AND parent_request IS NULL
-        AND upper(owner) = 'TRSTDEV'
     `),
     pool.query(`
       SELECT
@@ -49,7 +48,6 @@ export async function getDashboard() {
         AND prd.trkorr = dev.trkorr
       WHERE dev.sap_system_code = 'DEV'
         AND dev.parent_request IS NULL
-        AND upper(dev.owner) = 'TRSTDEV'
     `),
     pool.query(`
       WITH released AS (
@@ -58,7 +56,6 @@ export async function getDashboard() {
         WHERE sap_system_code = 'DEV'
           AND parent_request IS NULL
           AND status_group = 'released'
-          AND upper(owner) = 'TRSTDEV'
       ),
       qa AS (
         SELECT COUNT(*)::int AS value
@@ -67,7 +64,6 @@ export async function getDashboard() {
           ON dev.sap_system_code = lifecycle.source_system_code
           AND dev.trkorr = lifecycle.trkorr
           AND dev.parent_request IS NULL
-          AND upper(dev.owner) = 'TRSTDEV'
         WHERE lifecycle.source_system_code = 'DEV'
           AND lifecycle.target_system_code = 'QA'
           AND lifecycle.transport_status = 'imported'
@@ -79,7 +75,6 @@ export async function getDashboard() {
           ON dev.sap_system_code = lifecycle.source_system_code
           AND dev.trkorr = lifecycle.trkorr
           AND dev.parent_request IS NULL
-          AND upper(dev.owner) = 'TRSTDEV'
         WHERE lifecycle.source_system_code = 'DEV'
           AND lifecycle.target_system_code = 'PRD'
           AND lifecycle.transport_status = 'imported'
@@ -133,7 +128,6 @@ export async function getDashboard() {
         LIMIT 1
       ) tester_p ON true
       WHERE req.parent_request IS NULL
-        AND upper(req.owner) = 'TRSTDEV'
       ORDER BY req.changed_date DESC NULLS LAST, req.changed_time DESC NULLS LAST, req.trkorr
       LIMIT 8
     `),
@@ -143,7 +137,6 @@ export async function getDashboard() {
              status, request_count, started_at, finished_at, message
       FROM sync_runs
       WHERE status = 'success'
-      AND scope_owner = 'TRSTDEV'
         AND COALESCE(period_type, '') <> 'orphan_recovery'
       ORDER BY id DESC
       LIMIT 1
@@ -153,7 +146,7 @@ export async function getDashboard() {
              sap_system_code, status, request_count, started_at, finished_at, message,
              sync_mode, lookback_days, from_date::text AS from_date, to_date::text AS to_date
       FROM sync_runs
-      WHERE scope_owner = 'TRSTDEV' AND COALESCE(period_type, '') <> 'orphan_recovery'
+      WHERE COALESCE(period_type, '') <> 'orphan_recovery'
       ORDER BY sap_system_code, id DESC
     `)
   ]);
@@ -199,7 +192,6 @@ export async function getDashboardStatusTrend({
       FROM cr_requests
       WHERE sap_system_code = 'DEV'
         AND parent_request IS NULL
-        AND upper(owner) = 'TRSTDEV'
         AND changed_date >= to_date($1, 'YYYY-MM')
         AND changed_date < (to_date($2, 'YYYY-MM') + interval '1 month')
       GROUP BY date_trunc('month', changed_date)::date, status_group
@@ -238,8 +230,19 @@ export type CrRequestFilters = {
   pageSize?: number;
 };
 
+export async function listCrOwners(): Promise<string[]> {
+  const { rows } = await pool.query<{ owner: string }>(
+    `SELECT DISTINCT upper(trim(owner)) AS owner
+     FROM cr_requests
+     WHERE parent_request IS NULL
+       AND NULLIF(trim(owner), '') IS NOT NULL
+     ORDER BY owner`
+  );
+  return rows.map((row) => row.owner);
+}
+
 export async function listCrRequests(filters: CrRequestFilters = {}) {
-  const where: string[] = ["cr_requests.parent_request IS NULL", "upper(cr_requests.owner) = 'TRSTDEV'"];
+  const where: string[] = ["cr_requests.parent_request IS NULL"];
   const params: unknown[] = [];
   const page = Math.max(Number(filters.page || 1), 1);
   const pageSize = Math.min(Math.max(Number(filters.pageSize || 10), 1), 100);
@@ -300,8 +303,9 @@ export async function listCrRequests(filters: CrRequestFilters = {}) {
       )`);
     }
   }
-  if (filters.owner) {
-    params.push(filters.owner.trim().toUpperCase());
+  const ownerFilter = String(filters.owner || "").trim().toUpperCase();
+  if (ownerFilter && ownerFilter !== "ALL" && ownerFilter !== "*") {
+    params.push(ownerFilter);
     where.push(`upper(cr_requests.owner) = $${params.length}`);
   }
   if (filters.moduleCode === "unclassified") {
@@ -613,7 +617,6 @@ export async function refreshTransportLifecycleFromCache(
       WHERE dev.sap_system_code = $1
         AND dev.parent_request IS NULL
         AND dev.status_group = 'released'
-        AND upper(dev.owner) = 'TRSTDEV'
       ON CONFLICT (source_system_code, trkorr, target_system_code) DO UPDATE SET
         transport_status = CASE
           WHEN cr_transport_lifecycle.evidence_source = 'confirmed'
@@ -706,7 +709,6 @@ export async function upsertConfirmedTransportLogs(targetSystemCode: string, log
       WHERE dev.sap_system_code = 'DEV'
         AND dev.parent_request IS NULL
         AND dev.trkorr = $1
-        AND upper(dev.owner) = 'TRSTDEV'
       ON CONFLICT (source_system_code, trkorr, target_system_code) DO UPDATE SET
         transport_status = EXCLUDED.transport_status,
         evidence_source = EXCLUDED.evidence_source,
@@ -755,7 +757,6 @@ export async function listImportedLifecycleNeedingConfirmation(targetSystemCode:
       ON dev.sap_system_code = lifecycle.source_system_code
       AND dev.trkorr = lifecycle.trkorr
       AND dev.parent_request IS NULL
-      AND upper(dev.owner) = 'TRSTDEV'
     WHERE lifecycle.source_system_code = 'DEV'
       AND lifecycle.target_system_code = $1
       AND lifecycle.transport_status = 'imported'
@@ -789,7 +790,6 @@ export async function listLegacyTransportLifecycleCandidates(
       ON dev.sap_system_code = lifecycle.source_system_code
       AND dev.trkorr = lifecycle.trkorr
       AND dev.parent_request IS NULL
-      AND upper(dev.owner) = 'TRSTDEV'
     WHERE lifecycle.source_system_code = 'DEV'
       AND lifecycle.target_system_code = $1
       AND lifecycle.transport_status = 'imported'
@@ -865,7 +865,6 @@ export async function hasDevParentCr(trkorr: string) {
     WHERE sap_system_code = 'DEV'
       AND trkorr = $1
       AND parent_request IS NULL
-      AND upper(owner) = 'TRSTDEV'
     LIMIT 1
   `, [trkorr]);
   return Boolean(rows[0]);
@@ -945,7 +944,6 @@ export async function getLastSuccessfulSyncAt() {
     SELECT COALESCE(finished_at, started_at) AS last_successful_sync_at
     FROM sync_runs
     WHERE status = 'success'
-      AND scope_owner = 'TRSTDEV'
       AND COALESCE(period_type, '') <> 'orphan_recovery'
     ORDER BY id DESC
     LIMIT 1
@@ -959,7 +957,7 @@ export async function getSyncHealthRows() {
            sap_system_code, status, request_count, started_at, finished_at, message,
            sync_mode, lookback_days, from_date::text AS from_date, to_date::text AS to_date
     FROM sync_runs
-    WHERE scope_owner = 'TRSTDEV' AND COALESCE(period_type, '') <> 'orphan_recovery'
+    WHERE COALESCE(period_type, '') <> 'orphan_recovery'
     ORDER BY sap_system_code, id DESC
   `);
   return rows;
@@ -997,7 +995,7 @@ export async function createSyncRun({
   return Number(rows[0].id);
 }
 
-export async function getLastSuccessfulSyncRun(sapSystemCode: string, scopeOwner = "TRSTDEV", db: CrRepositoryDb = pool) {
+export async function getLastSuccessfulSyncRun(sapSystemCode: string, scopeOwner = "*", db: CrRepositoryDb = pool) {
   const { rows } = await db.query(`
     SELECT id, sap_system_code, from_date::text AS from_date, to_date::text AS to_date, started_at, finished_at
     FROM sync_runs

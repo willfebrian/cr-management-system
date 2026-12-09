@@ -733,3 +733,7 @@ export async function downloadUserCrTemplate(issueId: number) {
 export async function fetchCrModuleOptions(): Promise<{ rows: import("../shared/moduleTypes").ModuleSummary[] }> {
   return fetchJson("/api/cr-modules");
 }
+
+export async function fetchCrOwnerOptions(): Promise<{ rows: string[] }> {
+  return fetchJson("/api/cr/owners");
+}

@@ -9,7 +9,7 @@ import { applyCustomFontSize, getActiveAppearanceKey } from "../utils/fontSize";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { AlertTriangle, BarChart3, Ban, Calendar, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Copy, Database, ExternalLink, FileOutput, FileSearch, FileText, FolderKanban, GitPullRequest, KeyRound, LayoutGrid, Link as LinkIcon, Loader2, LogIn, LogOut, Mail, Moon, MoreVertical, PencilLine, Plus, RefreshCw, Save, Search, ShieldCheck, Sliders, Sparkles, Sun, Tag, Trash2, Unlock, User, Users, X, XCircle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, fetchAdminSettings, fetchAdminPeople, fetchAuthMode, fetchCrDetail, fetchCrList, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
+import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, fetchAdminSettings, fetchAdminPeople, fetchAuthMode, fetchCrDetail, fetchCrList, fetchCrOwnerOptions, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
 import { buildGlpiPrefillSubmission, formatGlpiOpeningDate, submitGlpiPrefill } from "../glpiPrefill";
 import { runTemplatePreviewAction } from "../templatePreviewActions";
 import { buildTemplateClipboardPayload } from "../templateClipboard";
@@ -189,7 +189,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => void }) {
             }}
           >
             <ShieldCheck size={14} />
-            <span>Central OIDC Login · SAP ABAP Only</span>
+            <span>Central OIDC Login</span>
           </div>
         ) : null}
 
@@ -5145,14 +5145,25 @@ function Report({
 }) {
   const displayRequest = selectedRequest || detail?.request;
   const hasDetail = Boolean(selected && displayRequest);
+  const [owners, setOwners] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    fetchCrOwnerOptions()
+      .then((res) => { if (active) setOwners(res.rows || []); })
+      .catch(() => { if (active) setOwners([]); });
+    return () => { active = false; };
+  }, []);
+
   const crColumns = useResizableColumns("cr-report-columns", {
     cr: 144,
-    description: 520,
+    description: 460,
+    owner: 120,
     module: 115,
     lifecycle: 140
   }, {
     cr: 110,
-    description: 220,
+    description: 200,
+    owner: 90,
     module: 90,
     lifecycle: 120
   });
@@ -5167,13 +5178,22 @@ function Report({
     onFilters({ ...filters, status, lifecycleStatus });
   }
 
+  const ownerOptions = useMemo(() => {
+    const set = new Set(owners);
+    if (filters.owner) set.add(filters.owner.trim().toUpperCase());
+    return [...set].filter(Boolean).sort();
+  }, [owners, filters.owner]);
+
   return (
     <>
       <section className="cr-data-workspace">
         <div className="filterbar report-filterbar cr-workspace-filterbar">
           <label className="cr-workspace-filter">Owner
-            <select aria-label="Filter CR owner" value="TRSTDEV" onChange={() => updateFilter("owner", "TRSTDEV")}>
-              <option value="TRSTDEV">TRSTDEV</option>
+            <select aria-label="Filter CR owner" value={filters.owner || ""} onChange={event => updateFilter("owner", event.target.value)}>
+              <option value="">All Owners</option>
+              {ownerOptions.map(owner => (
+                <option key={owner} value={owner}>{owner}</option>
+              ))}
             </select>
           </label>
           <CrModuleFilter value={filters.moduleCode} onChange={value => updateFilter("moduleCode", value)} />
@@ -5186,6 +5206,7 @@ function Report({
               <colgroup>
                 <col style={{ width: crColumns.widths.cr }} />
                 <col style={{ width: crColumns.widths.description }} />
+                <col style={{ width: crColumns.widths.owner }} />
                 <col style={{ width: crColumns.widths.module }} />
                 <col style={{ width: crColumns.widths.lifecycle }} />
               </colgroup>
@@ -5193,6 +5214,7 @@ function Report({
                 <tr>
                   <ResizableHeader label="CR" column="cr" width={crColumns.widths.cr} onResize={crColumns.startResize} />
                   <ResizableHeader label="Description" column="description" width={crColumns.widths.description} onResize={crColumns.startResize} />
+                  <ResizableHeader label="Owner" column="owner" width={crColumns.widths.owner} onResize={crColumns.startResize} />
                   <ResizableHeader label="Module" column="module" width={crColumns.widths.module} onResize={crColumns.startResize} />
                   <ResizableHeader label="Lifecycle" column="lifecycle" width={crColumns.widths.lifecycle} onResize={crColumns.startResize} />
                 </tr>
@@ -5200,13 +5222,13 @@ function Report({
               <tbody>
                 {loadingData ? (
                   <tr>
-                    <td colSpan={4} style={{ padding: 0 }}>
+                    <td colSpan={5} style={{ padding: 0 }}>
                       <TableDataLoader text="Loading CR Transport records..." />
                     </td>
                   </tr>
                 ) : requests.length === 0 ? (
                   <tr>
-                    <td colSpan={4} style={{ padding: "40px 0", textAlign: "center", color: "#64748b" }}>
+                    <td colSpan={5} style={{ padding: "40px 0", textAlign: "center", color: "#64748b" }}>
                       No parent CR found for the current filter.
                     </td>
                   </tr>
@@ -5215,6 +5237,7 @@ function Report({
                     <tr key={requestKey(request)} className={selected === requestKey(request) ? "selected" : ""} onClick={() => onSelect(requestKey(request))}>
                       <td>{request.trkorr}</td>
                       <td>{request.description}</td>
+                      <td>{request.owner || ""}</td>
                       <td title={request.module_name || undefined}>{request.module_code || ""}</td>
                       <td><Status value={displayLifecycleStatus(request.lifecycle_status || request.status_group)} /></td>
                     </tr>

@@ -92,6 +92,10 @@ export type CrCreationLog = {
 
 export async function readCrList(options: { systemCode?: string; fromDate: string; toDate: string; owner?: string; rowCount?: number }) {
   const system = getSapCrSystem(options.systemCode);
+  const requestedOwner = String(options.owner ?? system.owner ?? "").trim().toUpperCase();
+  const ownerArgs = requestedOwner && requestedOwner !== "*" && requestedOwner !== "ALL"
+    ? ["--owner", requestedOwner]
+    : [];
   return runSapDiscovery<CrListResult>([
     "cr-list",
     "--server",
@@ -100,8 +104,7 @@ export async function readCrList(options: { systemCode?: string; fromDate: strin
     options.fromDate,
     "--to-date",
     options.toDate,
-    "--owner",
-    "TRSTDEV",
+    ...ownerArgs,
     "--row-count",
     String(options.rowCount || 500),
     "--compact"
@@ -220,8 +223,10 @@ export async function readCrCreationLogs(options: {
     `CRE_DATE >= '${fromDate}'`,
     `AND CRE_DATE <= '${toDate}'`
   ];
-  const owner = "TRSTDEV";
-  if (owner) where.push(`AND CRE_USER = '${owner}'`);
+  const requestedOwner = String(options.owner ?? "").trim().toUpperCase();
+  if (requestedOwner && requestedOwner !== "*" && requestedOwner !== "ALL") {
+    where.push(`AND CRE_USER = '${requestedOwner.replace(/'/g, "''")}'`);
+  }
   const whereArgs = where.flatMap((condition) => ["--where", condition]);
   const result = await runSapDiscovery<{
     ok: boolean;

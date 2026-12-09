@@ -299,10 +299,8 @@ async function tableRead(tableName, opts) {
 async function crList(opts) {
   const rowCount = Number(opts["row-count"] || opts.rowCount || 100);
   const server = String(opts.server || defaultCrServer).toUpperCase();
-  const owner = defaultCrOwner;
-  if (opts.owner !== undefined && String(opts.owner).trim().toUpperCase() !== owner) {
-    throw new Error("CR monitoring is restricted to owner TRSTDEV.");
-  }
+  const rawOwner = opts.owner !== undefined ? String(opts.owner).trim().toUpperCase() : "";
+  const owner = rawOwner === "ALL" || rawOwner === "*" ? "" : rawOwner;
   const request = opts.request ? String(opts.request).toUpperCase() : "";
   const status = opts.status ? String(opts.status).toUpperCase() : "";
   const fromDate = normalizeSapDate(opts["from-date"] || opts.fromDate || defaultFromDate(Number(opts.days || 30)));

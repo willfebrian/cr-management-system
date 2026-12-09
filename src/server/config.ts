@@ -36,7 +36,7 @@ const autoSyncIntervalMinutesBySystem = Object.fromEntries(
 );
 
 if (systems.DEV && !systems.DEV.server) systems.DEV.server = "SAP_DEV_AIX";
-if (systems.DEV && !systems.DEV.owner) systems.DEV.owner = "TRSTDEV";
+if (systems.DEV && !systems.DEV.owner) systems.DEV.owner = "*";
 
 function boolEnv(value: string | undefined, fallback = false) {
   if (value === undefined) return fallback;
@@ -76,7 +76,9 @@ export const config = {
         : Boolean((process.env.DASHBOARD_OIDC_ISSUER || "").trim()),
     issuer: (process.env.DASHBOARD_OIDC_ISSUER || "").trim().replace(/\/+$/, ""),
     clientId: (process.env.DASHBOARD_OIDC_CLIENT_ID || "").trim(),
-    gatewayUrl: (process.env.DASHBOARD_MCP_GATEWAY_URL || "").trim().replace(/\/+$/, "")
+    gatewayUrl: (process.env.DASHBOARD_MCP_GATEWAY_URL || "").trim().replace(/\/+$/, ""),
+    dashboardDbUrl: (process.env.DASHBOARD_DB_URL || "").trim(),
+    dashboardEncryptionKey: (process.env.DASHBOARD_ENCRYPTION_KEY || "").trim()
   },
   databaseUrl: process.env.DATABASE_URL || "",
   pg: {
@@ -114,8 +116,7 @@ export function getSapCrSystem(code = config.sap.defaultSystem): SapCrSystemConf
   if (!system) throw new Error(`Unknown SAP CR system "${normalized}". Check SAP_CR_SYSTEMS in .env.`);
   if (!system.enabled) throw new Error(`SAP CR system "${normalized}" is disabled. Set SAP_CR_${normalized}_ENABLED=true in .env to use it.`);
   if (!system.server) throw new Error(`SAP CR system "${normalized}" has no server mapping. Fill SAP_CR_${normalized}_SERVER in .env.`);
-  if (!system.owner) throw new Error(`SAP CR system "${normalized}" has no owner. Fill SAP_CR_${normalized}_OWNER in .env.`);
-  return system;
+  return { ...system, owner: system.owner || "*" };
 }
 
 export function listSapCrSystems() {

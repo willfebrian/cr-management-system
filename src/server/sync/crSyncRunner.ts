@@ -177,7 +177,7 @@ export async function runCrSync(options: RunCrSyncOptions): Promise<RunCrSyncRes
 
   for (const systemCode of systemCodes) {
     const system = getSapCrSystem(systemCode);
-    const owner = resolveMonitoringOwner(options.owner);
+    const owner = resolveMonitoringOwner(options.owner ?? system.owner);
     const period = syncMode === "incremental"
       ? await resolveIncrementalPeriod(system.code, lookbackDays, owner)
       : explicitPeriod;
@@ -428,7 +428,7 @@ async function recoverOrphanImports({
     return { recovered: 0, failed: 0, recoveredLogs: [] };
   }
 
-  const owner = "TRSTDEV";
+  const owner = "*";
   const limitedLogs = dedupeByTrkorr(logs).slice(0, config.orphanRecovery.maxPerSync);
   if (!limitedLogs.length) return { recovered: 0, failed: 0, recoveredLogs: [] };
 
@@ -500,6 +500,11 @@ function dedupeByTrkorr<T extends { trkorr: string }>(rows: T[]) {
   return result;
 }
 
+function isWildcardOwner(owner?: string | null) {
+  const normalized = String(owner || "").trim().toUpperCase();
+  return !normalized || normalized === "*" || normalized === "ALL";
+}
+
 function isScopedParentRequest(
   request:
     | {
@@ -513,16 +518,17 @@ function isScopedParentRequest(
   return Boolean(
     request &&
       !request.parentRequest &&
-      String(request.owner || "").trim().toUpperCase() === owner
+      (isWildcardOwner(owner) || String(request.owner || "").trim().toUpperCase() === owner.trim().toUpperCase())
   );
 }
 
 export function resolveScopedParentRequests(rows: CrHeader[], owner: string) {
   const expectedOwner = String(owner || "").trim().toUpperCase();
+  const wildcard = isWildcardOwner(expectedOwner);
   const parentRequests = new Map<string, CrHeader>();
 
   for (const row of rows) {
-    if (String(row.owner || "").trim().toUpperCase() !== expectedOwner) continue;
+    if (!wildcard && String(row.owner || "").trim().toUpperCase() !== expectedOwner) continue;
     const parentRequest = String(row.parentRequest || "").trim().toUpperCase();
     const parentTrkorr = parentRequest || String(row.trkorr || "").trim().toUpperCase();
     if (!parentTrkorr) continue;
@@ -571,8 +577,9 @@ function normalizeSapTime(value?: string | null) {
 }
 
 export function resolveMonitoringOwner(owner?: string) {
-  if (owner && owner.trim().toUpperCase() !== "TRSTDEV") {
-    throw new Error("CR monitoring is restricted to owner TRSTDEV.");
+  const normalized = String(owner || "").trim().toUpperCase();
+  if (!normalized || normalized === "*" || normalized === "ALL") {
+    return "*";
   }
-  return "TRSTDEV";
+  return normalized;
 }

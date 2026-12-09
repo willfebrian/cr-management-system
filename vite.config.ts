@@ -8,6 +8,11 @@ export default defineConfig({
       "/api": "http://127.0.0.1:3001"
     }
   },
+  optimizeDeps: {
+    esbuildOptions: {
+      target: "esnext"
+    }
+  },
   build: {
     target: "esnext",
     outDir: "dist/client"

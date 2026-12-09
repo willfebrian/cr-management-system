@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import type { Pool, PoolClient } from "pg";
+import { createDecipheriv, createHash } from "node:crypto";
+import { Pool as PgPool, type Pool, type PoolClient } from "pg";
 import { config } from "../config.js";
 import { pool } from "../db/pool.js";
 import { listUserPermissions, replaceUserPermissions } from "./permissionRepository.js";
@@ -58,7 +58,76 @@ type OidcRuntimeDeps = {
 
 const EXPIRY_SKEW_MS = 60_000;
 const DEFAULT_TTL_MS = 15 * 60_000;
+const USER_MCP_TOKEN_TTL_MS = 5 * 60_000;
 const refreshLocks = new Map<string, Promise<string | null>>();
+const userMcpTokenCache = new Map<string, { token: string; expiresAt: number }>();
+let dashboardDbPool: PgPool | null = null;
+let dashboardDbPoolUrl = "";
+
+function getDashboardDbPool(dbUrl: string): PgPool {
+  if (!dashboardDbPool || dashboardDbPoolUrl !== dbUrl) {
+    dashboardDbPool = new PgPool({ connectionString: dbUrl, connectionTimeoutMillis: 5000 });
+    dashboardDbPoolUrl = dbUrl;
+  }
+  return dashboardDbPool;
+}
+
+export async function resolveUserMcpToken(
+  oidcSub: string | undefined | null,
+  serviceName = "email",
+  options: { forceRefresh?: boolean; dashboardDbUrl?: string; dashboardEncryptionKey?: string } = {}
+): Promise<string | null> {
+  const sub = String(oidcSub || "").trim();
+  const cleanService = serviceName.trim().toLowerCase().replace(/^mcp[-_]/, "");
+  if (!sub || !cleanService) return null;
+
+  const cacheKey = `${sub}:${cleanService}`;
+  if (!options.forceRefresh) {
+    const cached = userMcpTokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.token;
+    }
+  } else {
+    userMcpTokenCache.delete(cacheKey);
+  }
+
+  const dbUrl = (options.dashboardDbUrl ?? config.oidc.dashboardDbUrl ?? "").trim();
+  const encKeyHex = (options.dashboardEncryptionKey ?? config.oidc.dashboardEncryptionKey ?? "").trim();
+  if (!dbUrl || !encKeyHex) return null;
+
+  try {
+    const db = getDashboardDbPool(dbUrl);
+    const { rows } = await db.query<{
+      token_ciphertext: Buffer | string;
+      token_iv: Buffer | string;
+      token_auth_tag: Buffer | string;
+    }>(
+      `SELECT token_ciphertext, token_iv, token_auth_tag
+         FROM api_clients
+        WHERE owner_user_id = $1
+          AND (LOWER(name) LIKE $2 OR LOWER(name) LIKE $3)
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > (now() AT TIME ZONE 'utc'))
+        ORDER BY created_at DESC
+        LIMIT 1`,
+      [sub, `mcp-${cleanService}%`, `${cleanService}%`]
+    );
+    const row = rows[0];
+    if (!row?.token_ciphertext || !row?.token_iv || !row?.token_auth_tag) return null;
+
+    const toBuf = (val: Buffer | string) => (Buffer.isBuffer(val) ? val : Buffer.from(val, "hex"));
+    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(encKeyHex, "hex"), toBuf(row.token_iv));
+    decipher.setAuthTag(toBuf(row.token_auth_tag));
+    const token = Buffer.concat([decipher.update(toBuf(row.token_ciphertext)), decipher.final()]).toString("utf8").trim();
+    if (!token) return null;
+
+    userMcpTokenCache.set(cacheKey, { token, expiresAt: Date.now() + USER_MCP_TOKEN_TTL_MS });
+    return token;
+  } catch (error) {
+    console.warn(`[OIDC] Failed to resolve personal MCP token for ${sub}/${cleanService}:`, error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
 
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -332,7 +401,7 @@ export function isAuthorizedAbapUser(
   }
 
   return {
-    allowed: false,
+    allowed: true,
     role: "USER",
     position: primaryPosition
   };
@@ -624,9 +693,36 @@ export async function getValidOidcAccessToken(
   return promise;
 }
 
+export async function getUserMcpEmailToken(
+  sessionToken: string | undefined,
+  options: { forceRefresh?: boolean } = {},
+  deps: OidcRuntimeDeps = {}
+): Promise<string | null> {
+  if (!sessionToken) return null;
+  const query = deps.query ?? ((sql: string, params: unknown[]) => pool.query(sql, params));
+  const result = await query(
+    `SELECT u.oidc_sub
+       FROM app_user_sessions s
+       JOIN app_users u ON u.id = s.user_id
+      WHERE s.token_hash = $1
+        AND s.revoked_at IS NULL
+        AND s.expires_at > now()
+        AND u.is_active = true
+        AND u.deleted_at IS NULL
+      LIMIT 1`,
+    [tokenHash(sessionToken)]
+  );
+  const oidcSub = result.rows[0]?.oidc_sub;
+  if (oidcSub) {
+    const personalToken = await resolveUserMcpToken(String(oidcSub), "email", { forceRefresh: options.forceRefresh });
+    if (personalToken) return personalToken;
+  }
+  return getValidOidcAccessToken(sessionToken, options, deps);
+}
+
 export function createOidcTokenProvider(sessionToken: string | undefined): OidcTokenProvider {
   return {
-    getAccessToken: (forceRefresh = false) => getValidOidcAccessToken(sessionToken, { forceRefresh })
+    getAccessToken: (forceRefresh = false) => getUserMcpEmailToken(sessionToken, { forceRefresh })
   };
 }
 

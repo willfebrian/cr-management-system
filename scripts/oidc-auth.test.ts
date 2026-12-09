@@ -63,15 +63,15 @@ test("isAuthorizedAbapUser maps TRSTDEV/SUPERADMIN, SUPER ADMIN, SPV SAP ABAP, A
   );
   assert.deepEqual(
     isAuthorizedAbapUser(makePrincipal({ username: "DAVE", positions: [{ name: "STAFF NON SAP" }], roles: ["superadmin"] })),
-    { allowed: false, role: "USER", position: "STAFF NON SAP" }
+    { allowed: true, role: "USER", position: "STAFF NON SAP" }
   );
   assert.deepEqual(
     isAuthorizedAbapUser(makePrincipal({ username: "EVE", positions: [{ name: "NON-SAP SUPER ADMIN" }], roles: ["superadmin"] })),
-    { allowed: false, role: "USER", position: "NON-SAP SUPER ADMIN" }
+    { allowed: true, role: "USER", position: "NON-SAP SUPER ADMIN" }
   );
   assert.deepEqual(
     isAuthorizedAbapUser(makePrincipal({ username: "FRANK", positions: [{ name: "STAFF SAP MM" }], roles: [] })),
-    { allowed: false, role: "USER", position: "STAFF SAP MM" }
+    { allowed: true, role: "USER", position: "STAFF SAP MM" }
   );
 });
 
