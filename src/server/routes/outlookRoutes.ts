@@ -13,7 +13,7 @@ outlookRoutes.get("/search-email", requirePermission("issue.view"), async (req, 
     const maxChars = req.query.maxChars ? parseInt(String(req.query.maxChars), 10) : undefined;
     const mailboxParam = req.query.mailbox ? String(req.query.mailbox).toLowerCase() : undefined;
     const mailbox = mailboxParam === "corporate" || mailboxParam === "personal" ? mailboxParam : undefined;
-    const results = await searchOutlookEmails(q, limit, maxChars, mailbox);
+    const results = await searchOutlookEmails(q, limit, maxChars, mailbox, req.authToken);
     res.json({ rows: results });
   } catch (error) {
     next(error);

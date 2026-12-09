@@ -603,11 +603,25 @@ export async function syncCr(options: SyncCrOptions): Promise<SyncCrResult> {
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, credentials: "include" });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) { if (response.status === 403 && typeof window !== "undefined") window.dispatchEvent(new Event("permissions-changed")); throw new Error(body.message || `Request failed: ${response.status}`); }
+  if (!response.ok) { if (response.status === 403 && typeof window !== "undefined") window.dispatchEvent(new Event("permissions-changed")); throw new Error(body.message || body.error || `Request failed: ${response.status}`); }
   return body;
 }
 
-export type AuthUser = { id: number; username: string; role: "ADMIN" | "USER"; mustChangePassword: boolean; lastLoginAt?: string | null; isReminder: boolean; permissions: import("../shared/permissions").PermissionKey[] };
+export type AuthUser = {
+  id: number;
+  username: string;
+  role: "ADMIN" | "USER";
+  mustChangePassword: boolean;
+  lastLoginAt?: string | null;
+  isReminder: boolean;
+  permissions: import("../shared/permissions").PermissionKey[];
+  displayName?: string | null;
+  oidcPosition?: string | null;
+  email?: string | null;
+  department?: string | null;
+  authSource?: "oidc" | "local";
+};
+export async function fetchAuthMode() { return fetchJson<{ oidcEnabled: boolean }>("/api/auth/mode"); }
 export async function login(username: string, password: string) { return fetchJson<{ user: AuthUser }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) }); }
 export async function fetchCurrentUser() { return fetchJson<{ user: AuthUser }>("/api/auth/me"); }
 export async function logout() { return fetchJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" }); }

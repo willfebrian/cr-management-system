@@ -282,7 +282,7 @@ crRoutes.post("/issues/:id/reminder", requirePermission("issue.reminder"), async
     res.json(await sendIssueReminder(numberQuery(req.params.id, 0), {
       to: req.body?.to, cc: req.body?.cc, bcc: req.body?.bcc, notes: req.body?.notes,
       actions: Array.isArray(req.body?.actions) ? req.body.actions : undefined, otherAction: req.body?.otherAction
-    }, req.authUser!));
+    }, req.authUser!, req.authToken));
   } catch (error) { next(error); }
 });
 crRoutes.post("/issues/:id/reminder-ai-draft", requirePermission("issue.reminder"), async (req, res, next) => {

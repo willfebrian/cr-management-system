@@ -20,6 +20,7 @@ export async function resolveAuthUser(req: Request): Promise<AuthUser | null> {
     const user = await userFromToken(token);
     if (!user) return null;
     req.authUser = user;
+    req.authToken = token;
     return user;
   } catch {
     return null;

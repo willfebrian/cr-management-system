@@ -1,5 +1,7 @@
+import { config } from "../config.js";
+import { createOidcTokenProvider, type OidcTokenProvider } from "../auth/oidcService.js";
 import { pool } from "../db/pool.js";
-import { parseMcpEmailConfig } from "./mcpEmailConfig.js";
+import { parseMcpEmailConfig, type McpEmailConfig } from "./mcpEmailConfig.js";
 import {
   discoverMcpEmailServer,
   searchMcpEmails,
@@ -16,6 +18,9 @@ type OutlookSettings = Record<string, string>;
 type OutlookMcpDependencies = {
   loadSettings?: () => Promise<OutlookSettings>;
   fetchImpl?: typeof fetch;
+  sessionToken?: string;
+  oidcTokenProvider?: OidcTokenProvider;
+  oidcConfig?: { enabled: boolean; gatewayUrl: string };
 };
 
 async function loadOutlookSettings(): Promise<OutlookSettings> {
@@ -35,25 +40,73 @@ function positiveInteger(value: number | undefined, configured: string | undefin
   return Number.isFinite(candidate) && candidate > 0 ? Math.floor(candidate) : fallback;
 }
 
+async function resolveMcpRuntimeConfig(
+  settings: OutlookSettings,
+  dependencies: OutlookMcpDependencies
+): Promise<{ mcpConfig: McpEmailConfig; oidcTokenProvider?: OidcTokenProvider }> {
+  const oidc = dependencies.oidcConfig ?? config.oidc;
+  const rawConfig = settings.outlook_mcp_config;
+
+  if (oidc?.enabled) {
+    const provider =
+      dependencies.oidcTokenProvider ??
+      (dependencies.sessionToken ? createOidcTokenProvider(dependencies.sessionToken) : undefined);
+    const token = provider ? await provider.getAccessToken() : null;
+    if (provider && token) {
+      const gatewayUrl = String(oidc.gatewayUrl || "").trim().replace(/\/+$/, "");
+      if (gatewayUrl) {
+        return {
+          mcpConfig: {
+            servers: [
+              {
+                name: "mcp-email-gateway",
+                type: "http",
+                url: `${gatewayUrl}/mcp-email`,
+                headers: {}
+              }
+            ]
+          },
+          oidcTokenProvider: provider
+        };
+      }
+      if (rawConfig?.trim()) {
+        return {
+          mcpConfig: parseMcpEmailConfig(rawConfig),
+          oidcTokenProvider: provider
+        };
+      }
+    }
+  }
+
+  if (!rawConfig?.trim()) {
+    throw new Error("MCP Email is not configured. Configure it in Settings > General Settings.");
+  }
+  return {
+    mcpConfig: parseMcpEmailConfig(rawConfig),
+    oidcTokenProvider: undefined
+  };
+}
+
 export async function searchConfiguredMcpEmails(
   querySubject: string,
   limit?: number,
   maxChars?: number,
-  mailbox?: "personal" | "corporate",
+  mailboxOrDependencies?: "personal" | "corporate" | OutlookMcpDependencies,
   dependencies: OutlookMcpDependencies = {}
 ): Promise<OutlookEmailMatch[]> {
   if (!querySubject?.trim()) return [];
-  const settings = await (dependencies.loadSettings || loadOutlookSettings)();
-  const rawConfig = settings.outlook_mcp_config;
-  if (!rawConfig?.trim()) {
-    throw new Error("MCP Email is not configured. Configure it in Settings > General Settings.");
-  }
+  const isDepsObject = typeof mailboxOrDependencies === "object" && mailboxOrDependencies !== null;
+  const mailbox = isDepsObject ? undefined : mailboxOrDependencies;
+  const resolvedDeps = isDepsObject ? mailboxOrDependencies : dependencies;
+  const settings = await (resolvedDeps.loadSettings || loadOutlookSettings)();
+  const { mcpConfig, oidcTokenProvider } = await resolveMcpRuntimeConfig(settings, resolvedDeps);
 
-  return searchMcpEmails(parseMcpEmailConfig(rawConfig), querySubject, {
+  return searchMcpEmails(mcpConfig, querySubject, {
     maxResults: positiveInteger(limit, settings.outlook_max_email_count, 5),
     maxBodyChars: positiveInteger(maxChars, settings.outlook_max_body_chars, 15000),
     mailbox,
-    fetchImpl: dependencies.fetchImpl
+    fetchImpl: resolvedDeps.fetchImpl,
+    oidcTokenProvider
   });
 }
 
@@ -61,9 +114,10 @@ export async function searchOutlookEmails(
   querySubject: string,
   limit?: number,
   maxChars?: number,
-  mailbox?: "personal" | "corporate"
+  mailbox?: "personal" | "corporate",
+  sessionToken?: string
 ): Promise<OutlookEmailMatch[]> {
-  return searchConfiguredMcpEmails(querySubject, limit, maxChars, mailbox);
+  return searchConfiguredMcpEmails(querySubject, limit, maxChars, mailbox, { sessionToken });
 }
 
 export async function sendConfiguredMcpEmail(
@@ -71,11 +125,11 @@ export async function sendConfiguredMcpEmail(
   dependencies: OutlookMcpDependencies = {}
 ): Promise<McpEmailSendResult> {
   const settings = await (dependencies.loadSettings || loadOutlookSettings)();
-  const rawConfig = settings.outlook_mcp_config;
-  if (!rawConfig?.trim()) {
-    throw new Error("MCP Email is not configured. Configure it in Settings > General Settings.");
-  }
-  return sendMcpEmail(parseMcpEmailConfig(rawConfig), input, { fetchImpl: dependencies.fetchImpl });
+  const { mcpConfig, oidcTokenProvider } = await resolveMcpRuntimeConfig(settings, dependencies);
+  return sendMcpEmail(mcpConfig, input, {
+    fetchImpl: dependencies.fetchImpl,
+    oidcTokenProvider
+  });
 }
 
 export async function testConfiguredMcpEmail(rawConfig: string, fetchImpl: typeof fetch = fetch) {

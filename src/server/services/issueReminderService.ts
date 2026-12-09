@@ -55,9 +55,12 @@ export async function previewIssueReminder(issueId: number, actor: AuthUser, inp
   return { eligible: true, to: recipients.to, cc: emailsToText(recipients.cc) || undefined, bcc: emailsToText(recipients.bcc) || undefined, defaultRecipients: defaults, actions, otherAction: input.otherAction || "", skippedRecipients, subject: `[Reminder] Issue ${issue.issue_key}: ${issue.issue_name}`, notesDraft: "", body: rendered.emailText, emailText: rendered.emailText, previewHtml: rendered.previewHtml, lastSentAt: last.rows[0]?.sent_at || null, primaryCr: primary?.trkorr || null, primaryCrStatus: primary?.lifecycle_status || null };
 }
 
-export async function sendIssueReminder(issueId: number, input: IssueReminderInput, actor: AuthUser) {
+export async function sendIssueReminder(issueId: number, input: IssueReminderInput, actor: AuthUser, sessionToken?: string) {
   const preview = await previewIssueReminder(issueId, actor, input);
-  const result = await sendConfiguredMcpEmail({ to: preview.to.join(","), cc: preview.cc, bcc: preview.bcc, subject: preview.subject, body: preview.emailText, bodyHtml: preview.previewHtml });
+  const result = await sendConfiguredMcpEmail(
+    { to: preview.to.join(","), cc: preview.cc, bcc: preview.bcc, subject: preview.subject, body: preview.emailText, bodyHtml: preview.previewHtml },
+    { sessionToken }
+  );
   await pool.query(`INSERT INTO issue_reminder_emails (issue_id, sender_user_id, to_recipients, cc_recipients, subject, body, notes, primary_cr, primary_cr_status, mcp_message_id, mcp_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [issueId, actor.id, preview.to.join(","), preview.cc || null, preview.subject, preview.emailText, String(input.notes || "").trim() || null, preview.primaryCr, preview.primaryCrStatus, result.messageId || null, result.status]);
   await recordActivityLog({ activityType: "issue", action: "send_reminder_email", username: actor.username, userId: actor.id, description: `Sent Issue reminder email for Issue ${issueId}.`, metadata: { toCount: preview.to.length, ccCount: preview.cc ? preview.cc.split(",").length : 0, bccCount: preview.bcc ? preview.bcc.split(",").length : 0, status: result.status } });
   return { ...preview, messageId: result.messageId, sentAt: new Date().toISOString() };

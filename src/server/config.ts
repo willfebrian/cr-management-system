@@ -69,6 +69,15 @@ export const config = {
     cookieName: process.env.AUTH_COOKIE_NAME || "crms_session",
     cookieSecure: boolEnv(process.env.AUTH_COOKIE_SECURE, false)
   },
+  oidc: {
+    enabled:
+      process.env.OIDC_ENABLED !== undefined && process.env.OIDC_ENABLED.trim() !== ""
+        ? boolEnv(process.env.OIDC_ENABLED, false)
+        : Boolean((process.env.DASHBOARD_OIDC_ISSUER || "").trim()),
+    issuer: (process.env.DASHBOARD_OIDC_ISSUER || "").trim().replace(/\/+$/, ""),
+    clientId: (process.env.DASHBOARD_OIDC_CLIENT_ID || "").trim(),
+    gatewayUrl: (process.env.DASHBOARD_MCP_GATEWAY_URL || "").trim().replace(/\/+$/, "")
+  },
   databaseUrl: process.env.DATABASE_URL || "",
   pg: {
     host: process.env.PGHOST || "localhost",

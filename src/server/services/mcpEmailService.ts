@@ -1,7 +1,9 @@
 import type { McpEmailConfig, McpEmailServerConfig } from "./mcpEmailConfig.js";
+import type { OidcTokenProvider } from "../auth/oidcService.js";
 
 const REQUIRED_EMAIL_TOOLS = ["search_emails", "read_email"] as const;
 const REQUIRED_SEND_EMAIL_TOOLS = ["send_email"] as const;
+const OIDC_SESSION_EXPIRED_MESSAGE = "Sesi OIDC Anda telah berakhir. Silakan logout lalu login kembali.";
 
 export type McpEmailConnectionResult = {
   server: McpEmailServerConfig;
@@ -31,7 +33,8 @@ class McpHttpClient {
 
   constructor(
     readonly server: McpEmailServerConfig,
-    private readonly fetchImpl: typeof fetch
+    private readonly fetchImpl: typeof fetch,
+    private readonly oidcTokenProvider?: OidcTokenProvider
   ) {}
 
   async initialize() {
@@ -60,24 +63,45 @@ class McpHttpClient {
     await this.post({ jsonrpc: "2.0", method, params }, false);
   }
 
-  private async post(payload: Record<string, unknown>, expectJson = true): Promise<JsonRpcResponse> {
-    const headers: Record<string, string> = {
-      ...this.server.headers,
-      Accept: "application/json, text/event-stream",
-      "Content-Type": "application/json"
-    };
+  private buildHeaders(token?: string | null): Record<string, string> {
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(this.server.headers)) {
+      if (token && key.toLowerCase() === "authorization") continue;
+      headers[key] = value;
+    }
+    headers.Accept = "application/json, text/event-stream";
+    headers["Content-Type"] = "application/json";
     if (this.sessionId) headers["Mcp-Session-Id"] = this.sessionId;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }
 
-    let response: Response;
+  private async sendPost(payload: Record<string, unknown>, token?: string | null): Promise<Response> {
     try {
-      response = await this.fetchImpl(this.server.url, {
+      return await this.fetchImpl(this.server.url, {
         method: "POST",
-        headers,
+        headers: this.buildHeaders(token),
         body: JSON.stringify(payload)
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Could not connect to MCP server "${this.server.name}": ${message}`);
+    }
+  }
+
+  private async post(payload: Record<string, unknown>, expectJson = true): Promise<JsonRpcResponse> {
+    const token = this.oidcTokenProvider ? await this.oidcTokenProvider.getAccessToken() : null;
+    let response = await this.sendPost(payload, token);
+
+    if (response.status === 401 && this.oidcTokenProvider) {
+      const refreshedToken = await this.oidcTokenProvider.getAccessToken(true);
+      if (!refreshedToken) {
+        throw new Error(OIDC_SESSION_EXPIRED_MESSAGE);
+      }
+      response = await this.sendPost(payload, refreshedToken);
+      if (response.status === 401) {
+        throw new Error(OIDC_SESSION_EXPIRED_MESSAGE);
+      }
     }
 
     const nextSessionId = response.headers.get("mcp-session-id");
@@ -107,11 +131,16 @@ class McpHttpClient {
 
 type McpToolDefinition = { name: string; inputSchema?: { properties?: Record<string, unknown> } };
 
-async function connectMcpEmailServer(config: McpEmailConfig, fetchImpl: typeof fetch, requiredTools: readonly string[] = REQUIRED_EMAIL_TOOLS) {
+async function connectMcpEmailServer(
+  config: McpEmailConfig,
+  fetchImpl: typeof fetch,
+  requiredTools: readonly string[] = REQUIRED_EMAIL_TOOLS,
+  oidcTokenProvider?: OidcTokenProvider
+) {
   const failures: string[] = [];
   for (const server of config.servers) {
     try {
-      const client = new McpHttpClient(server, fetchImpl);
+      const client = new McpHttpClient(server, fetchImpl, oidcTokenProvider);
       try {
         await client.initialize();
       } catch (error) {
@@ -130,6 +159,7 @@ async function connectMcpEmailServer(config: McpEmailConfig, fetchImpl: typeof f
       }
       return { client, server, tools, toolDefinitions };
     } catch (error) {
+      if (error instanceof Error && error.message === OIDC_SESSION_EXPIRED_MESSAGE) throw error;
       failures.push(`${server.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -138,9 +168,10 @@ async function connectMcpEmailServer(config: McpEmailConfig, fetchImpl: typeof f
 
 export async function discoverMcpEmailServer(
   config: McpEmailConfig,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  oidcTokenProvider?: OidcTokenProvider
 ): Promise<McpEmailConnectionResult> {
-  const { server, tools } = await connectMcpEmailServer(config, fetchImpl);
+  const { server, tools } = await connectMcpEmailServer(config, fetchImpl, REQUIRED_EMAIL_TOOLS, oidcTokenProvider);
   return { server, tools };
 }
 
@@ -231,10 +262,11 @@ export async function searchMcpEmails(
     maxBodyChars: number;
     fetchImpl?: typeof fetch;
     mailbox?: "personal" | "corporate";
+    oidcTokenProvider?: OidcTokenProvider;
   }
 ): Promise<OutlookEmailMatch[]> {
   if (!subject.trim()) return [];
-  const { client } = await connectMcpEmailServer(config, options.fetchImpl || fetch);
+  const { client } = await connectMcpEmailServer(config, options.fetchImpl || fetch, REQUIRED_EMAIL_TOOLS, options.oidcTokenProvider);
 
   const executeSearch = async (mailboxTarget?: "personal" | "corporate") => {
     const searchArgs: Record<string, unknown> = {
@@ -281,6 +313,10 @@ export async function searchMcpEmails(
         throw err;
       }
     }
+    if (summaries.length === 0 && effectiveMailbox === "personal") {
+      summaries = await executeSearch("corporate");
+      effectiveMailbox = "corporate";
+    }
   }
 
   const ids = summaries.map(messageId).filter(Boolean).slice(0, options.maxResults);
@@ -316,12 +352,12 @@ export async function searchMcpEmails(
 export async function sendMcpEmail(
   config: McpEmailConfig,
   input: McpEmailSendInput,
-  options: { fetchImpl?: typeof fetch } = {}
+  options: { fetchImpl?: typeof fetch; oidcTokenProvider?: OidcTokenProvider } = {}
 ): Promise<McpEmailSendResult> {
   if (!input.to.trim()) throw new Error("At least one To recipient is required.");
   if (!input.subject.trim()) throw new Error("Email subject is required.");
   if (!input.body.trim()) throw new Error("Email body is required.");
-  const { client, toolDefinitions } = await connectMcpEmailServer(config, options.fetchImpl || fetch, REQUIRED_SEND_EMAIL_TOOLS);
+  const { client, toolDefinitions } = await connectMcpEmailServer(config, options.fetchImpl || fetch, REQUIRED_SEND_EMAIL_TOOLS, options.oidcTokenProvider);
   const inputProperties = toolDefinitions.find((tool) => tool.name === "send_email")?.inputSchema?.properties || {};
   const htmlField = ["htmlBody", "bodyHtml", "html"].find((field) => field in inputProperties);
   const result = await client.request("tools/call", {

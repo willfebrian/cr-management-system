@@ -9,7 +9,7 @@ import { applyCustomFontSize, getActiveAppearanceKey } from "../utils/fontSize";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { AlertTriangle, BarChart3, Ban, Calendar, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Copy, Database, ExternalLink, FileOutput, FileSearch, FileText, FolderKanban, GitPullRequest, KeyRound, LayoutGrid, Link as LinkIcon, Loader2, LogIn, LogOut, Mail, Moon, MoreVertical, PencilLine, Plus, RefreshCw, Save, Search, ShieldCheck, Sliders, Sparkles, Sun, Tag, Trash2, Unlock, User, Users, X, XCircle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, fetchAdminSettings, fetchAdminPeople, fetchCrDetail, fetchCrList, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
+import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, fetchAdminSettings, fetchAdminPeople, fetchAuthMode, fetchCrDetail, fetchCrList, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
 import { buildGlpiPrefillSubmission, formatGlpiOpeningDate, submitGlpiPrefill } from "../glpiPrefill";
 import { runTemplatePreviewAction } from "../templatePreviewActions";
 import { buildTemplateClipboardPayload } from "../templateClipboard";
@@ -116,6 +116,19 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthMode()
+      .then((res) => {
+        if (active) setOidcEnabled(Boolean(res?.oidcEnabled));
+      })
+      .catch(() => {
+        if (active) setOidcEnabled(false);
+      });
+    return () => { active = false; };
+  }, []);
   const [savedUsernames, setSavedUsernames] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("cr_saved_usernames") || "[]");
@@ -158,6 +171,27 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => void }) {
           <span>CR Management System</span>
         </div>
         <h1>Sign in</h1>
+        {oidcEnabled ? (
+          <div
+            className="oidc-mode-indicator"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "5px 10px",
+              marginBottom: "12px",
+              borderRadius: "999px",
+              background: "var(--color-primary-soft, #e6f4f1)",
+              border: "1px solid var(--color-primary, #0f766e)",
+              color: "var(--color-primary, #0f766e)",
+              fontSize: "0.78rem",
+              fontWeight: 600
+            }}
+          >
+            <ShieldCheck size={14} />
+            <span>Central OIDC Login · SAP ABAP Only</span>
+          </div>
+        ) : null}
 
         <label>
           Username
@@ -244,7 +278,11 @@ function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => void }) {
           />
         </label>
 
-        {error ? <div className="auth-error">{error}</div> : null}
+        {error ? (
+          <div className="auth-error" role="alert" style={{ marginTop: "8px", fontSize: "0.85rem", lineHeight: 1.4 }}>
+            {error}
+          </div>
+        ) : null}
 
         <button className="primary-button" disabled={busy}>
           <LogIn size={17} /> {busy ? "Signing in..." : "Sign in"}
@@ -259,6 +297,19 @@ function ChangePasswordScreen({ onDone }: { onDone: () => void }) {
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchAuthMode()
+      .then((res) => {
+        if (active) setOidcEnabled(Boolean(res?.oidcEnabled));
+      })
+      .catch(() => {
+        if (active) setOidcEnabled(false);
+      });
+    return () => { active = false; };
+  }, []);
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
     try { await changePassword(currentPassword, newPassword); onDone(); } catch (err) { setError(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
@@ -1190,7 +1241,31 @@ export function App() {
             <span>{theme === "dark" ? "Light Mode" : "Dark Mode"}</span>
           </button>
           <div className="sidebar-session">
-            <span className="sidebar-user">{authUser.username}</span>
+            <span className="sidebar-user" title={authUser.email || authUser.username}>
+              {authUser.displayName || authUser.username}
+            </span>
+            {authUser.oidcPosition ? (
+              <span
+                className="sidebar-user-position"
+                style={{
+                  display: "inline-block",
+                  width: "fit-content",
+                  maxWidth: "100%",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  padding: "1px 6px",
+                  borderRadius: "4px",
+                  background: "rgba(255, 255, 255, 0.12)",
+                  color: "#e2e8f0",
+                  fontSize: "10.5px",
+                  fontWeight: 600
+                }}
+                title={authUser.department ? `${authUser.oidcPosition} · ${authUser.department}` : authUser.oidcPosition}
+              >
+                {authUser.oidcPosition}
+              </span>
+            ) : null}
             <small>Last login: {authUser.lastLoginAt ? formatDateTime(authUser.lastLoginAt) : "First session"}</small>
           </div>
           <button
