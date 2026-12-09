@@ -58,7 +58,7 @@ function sapConnectorMode(value: string | undefined): SapConnectorMode {
 }
 
 export const config = {
-  port: Number(process.env.PORT || 3001),
+  port: Number(process.env.APP_PORT || process.env.PORT || 3001),
   host: process.env.HOST || "0.0.0.0",
   clientOrigin: process.env.CLIENT_ORIGIN || "http://127.0.0.1:5173",
   auth: {
