@@ -3,7 +3,7 @@ import { getIssueDetail, listIssues } from "../db/issueRepository.js";
 import {formatModules} from "../../shared/moduleTypes.js";
 import { buildXlsx, type WorkbookSheet } from "./xlsxWorkbook.js";
 
-type Filters = Record<string, string | number | number[] | undefined>;
+type Filters = Record<string, string | number | string[] | number[] | undefined>;
 type Row = Array<string | number | boolean | null | undefined>;
 
 async function allRows(list: (filters: any) => Promise<any>, filters: Filters): Promise<any[]> {

@@ -209,6 +209,65 @@ test("syncOidcUser assigns preset permissions only for newly created users", asy
   assert.ok(ADMIN_PRESET.length > REGULAR_USER_PRESET.length);
 });
 
+test("syncOidcUser auto-links app_users.person_id by email when unlinked and skips when already linked", async () => {
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  let currentPersonId: number | null = null;
+
+  const fakePool = {
+    connect: async () => ({
+      query: async (sql: string, params: unknown[] = []) => {
+        queries.push({ sql, params });
+        if (sql.includes("FROM app_users") && sql.includes("WHERE username")) {
+          return { rows: [{ id: 10, username: "ABAPDEV1", role: "USER", is_active: true, deleted_at: null }] };
+        }
+        if (sql.includes("UPDATE app_users") && sql.includes("SET role =")) {
+          return {
+            rows: [{
+              id: 10,
+              username: "ABAPDEV1",
+              role: "USER",
+              is_active: true,
+              must_change_password: false,
+              last_login_at: null,
+              display_name: "ABAP Dev One",
+              oidc_position: "STAFF SAP ABAP",
+              email: "abapdev1@example.com",
+              department: "IT",
+              auth_source: "oidc",
+              oidc_modules: [],
+              person_id: currentPersonId
+            }]
+          };
+        }
+        if (sql.includes("FROM issue_people p")) {
+          return { rows: [{ id: 77 }] };
+        }
+        if (sql.includes("UPDATE app_users") && sql.includes("SET person_id = $1")) {
+          currentPersonId = Number(params[0]);
+          return { rows: [] };
+        }
+        if (sql.includes("SELECT coalesce(p.is_reminder")) {
+          return { rows: [{ isReminder: currentPersonId === 77 }] };
+        }
+        if (sql.includes("FROM app_user_permissions")) {
+          return { rows: [{ permission_key: "dashboard.view" }] };
+        }
+        return { rows: [] };
+      },
+      release: () => {}
+    })
+  } as any;
+
+  const first = await syncOidcUser(makePrincipal(), "USER", { dbPool: fakePool });
+  assert.equal(currentPersonId, 77);
+  assert.equal(first.isReminder, true);
+  assert.ok(queries.some((q) => q.sql.includes("SET person_id = $1")));
+
+  queries.length = 0;
+  await syncOidcUser(makePrincipal(), "USER", { dbPool: fakePool });
+  assert.equal(queries.some((q) => q.sql.includes("FROM issue_people p")), false);
+});
+
 test("getValidOidcAccessToken refreshes proactively with single-flight lock and persists new tokens", async () => {
   let dbAccess = "old-access";
   let dbRefresh = "old-refresh";

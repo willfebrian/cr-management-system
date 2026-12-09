@@ -223,6 +223,7 @@ export type CrRequestFilters = {
   agingDays?: number;
   owner?: string;
   moduleCode?: string;
+  allowedModuleCodes?: string[];
   q?: string;
   fromDate?: string;
   toDate?: string;
@@ -230,13 +231,22 @@ export type CrRequestFilters = {
   pageSize?: number;
 };
 
-export async function listCrOwners(): Promise<string[]> {
+export async function listCrOwners(allowedModuleCodes?: string[]): Promise<string[]> {
+  const params: unknown[] = [];
+  const where = [
+    "cr_requests.parent_request IS NULL",
+    "NULLIF(trim(cr_requests.owner), '') IS NOT NULL"
+  ];
+  if (allowedModuleCodes?.length) {
+    params.push(allowedModuleCodes.map((c) => c.trim().toUpperCase()).filter(Boolean));
+    where.push(`EXISTS (SELECT 1 FROM module_master allowed_mod WHERE allowed_mod.id = cr_requests.module_id AND allowed_mod.module_group = 'SAP' AND allowed_mod.code = ANY($${params.length}::text[]))`);
+  }
   const { rows } = await pool.query<{ owner: string }>(
-    `SELECT DISTINCT upper(trim(owner)) AS owner
+    `SELECT DISTINCT upper(trim(cr_requests.owner)) AS owner
      FROM cr_requests
-     WHERE parent_request IS NULL
-       AND NULLIF(trim(owner), '') IS NOT NULL
-     ORDER BY owner`
+     WHERE ${where.join(" AND ")}
+     ORDER BY owner`,
+    params
   );
   return rows.map((row) => row.owner);
 }
@@ -308,6 +318,10 @@ export async function listCrRequests(filters: CrRequestFilters = {}) {
     params.push(ownerFilter);
     where.push(`upper(cr_requests.owner) = $${params.length}`);
   }
+  if (filters.allowedModuleCodes?.length) {
+    params.push(filters.allowedModuleCodes.map((c) => c.trim().toUpperCase()).filter(Boolean));
+    where.push(`EXISTS (SELECT 1 FROM module_master allowed_mod WHERE allowed_mod.id = cr_requests.module_id AND allowed_mod.module_group = 'SAP' AND allowed_mod.code = ANY($${params.length}::text[]))`);
+  }
   if (filters.moduleCode === "unclassified") {
     where.push("cr_requests.module_id IS NULL");
   } else if (filters.moduleCode && filters.moduleCode !== "all") {
@@ -363,7 +377,7 @@ export async function listCrRequests(filters: CrRequestFilters = {}) {
            cr_requests.target_system, cr_requests.category, cr_requests.owner, cr_requests.changed_date, cr_requests.changed_time, cr_requests.updated_at,
            cr_requests.module_id, module.code AS module_code, module.name AS module_name,
            icl.issue_id AS linked_issue_id,
-           CASE WHEN ih.id IS NOT NULL THEN ih.issue_no || '-' || ih.sub_issue_no ELSE NULL END AS linked_issue_key,
+           CASE WHEN ih.id IS NOT NULL THEN upper(trim(ih.counter_module_code)) || '-' || ih.issue_no || '-' || ih.sub_issue_no ELSE NULL END AS linked_issue_key,
            ih.issue_name AS linked_issue_name,
            CASE
              WHEN cr_requests.status_group <> 'released' THEN cr_requests.status_group
@@ -1068,9 +1082,10 @@ export async function upsertCrHeader(header: CrHeader, sapSystemCode: string, sy
         CASE WHEN $7 = 'released' AND NULLIF($11, '') IS NOT NULL THEN (to_date(NULLIF($11, ''), 'YYYYMMDD')::text || ' ' || COALESCE(to_timestamp(NULLIF($12, ''), 'HH24MISS')::time::text, '00:00:00') || '+07')::timestamptz ELSE NULL END,
         CASE WHEN $7 = 'released' AND NULLIF($11, '') IS NOT NULL THEN 'sap_e070_released' ELSE NULL END,
         now(),
-        NULL
+        CASE WHEN NULLIF($3, '') IS NULL THEN (SELECT id FROM module_master WHERE module_group = 'SAP' AND code = cr_module_code($4) LIMIT 1) ELSE NULL END
       )
       ON CONFLICT (sap_system_code, trkorr) DO UPDATE SET
+        module_id = COALESCE(cr_requests.module_id, EXCLUDED.module_id),
         parent_request = EXCLUDED.parent_request,
         description = EXCLUDED.description,
         function_code = EXCLUDED.function_code,

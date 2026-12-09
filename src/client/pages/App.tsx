@@ -542,6 +542,8 @@ export function App() {
   const [issueFormDirty, setIssueFormDirty] = useState(false);
   const [issueCreateMode, setIssueCreateMode] = useState<"new" | "sub">("new");
   const [nextIssueNo, setNextIssueNo] = useState<number | null>(null);
+  const [createCounterModule, setCreateCounterModule] = useState<string>("");
+  const [showCreateModuleModal, setShowCreateModuleModal] = useState(false);
   const [baseIssueSearch, setBaseIssueSearch] = useState("");
   const [baseIssueCandidates, setBaseIssueCandidates] = useState<IssueRow[]>([]);
   const [showBaseIssueModal, setShowBaseIssueModal] = useState(false);
@@ -976,10 +978,25 @@ export function App() {
   }, [view, issueFilters, selectedIssueId]);
 
   useEffect(() => {
-    if (view === "issue-create") {
-      fetchNextIssueNumber().then((res) => setNextIssueNo(res.issueNo)).catch(() => setNextIssueNo(null));
+    if (view !== "issue-create") {
+      setCreateCounterModule("");
+      setShowCreateModuleModal(false);
+      return;
     }
-  }, [view, issuePageRefreshToken]);
+    const userModules = authUser?.oidcModules || [];
+    if (!createCounterModule) {
+      if (issueCreateMode === "new" && userModules.length > 1) {
+        setShowCreateModuleModal(true);
+        fetchNextIssueNumber(userModules[0]).then((res) => setNextIssueNo(res.issueNo)).catch(() => setNextIssueNo(null));
+      } else {
+        const autoModule = userModules[0] || "ABAP";
+        setCreateCounterModule(autoModule);
+        fetchNextIssueNumber(autoModule).then((res) => setNextIssueNo(res.issueNo)).catch(() => setNextIssueNo(null));
+      }
+    } else {
+      fetchNextIssueNumber(createCounterModule).then((res) => setNextIssueNo(res.issueNo)).catch(() => setNextIssueNo(null));
+    }
+  }, [view, issuePageRefreshToken, issueCreateMode, createCounterModule, authUser?.oidcModules]);
 
   useEffect(() => {
     if (!showBaseIssueModal) return;
@@ -1635,8 +1652,6 @@ export function App() {
               <div
                 className="sync-cr-popover-wrapper"
                 style={{ position: "relative", display: "inline-block" }}
-                onMouseEnter={() => setSyncPopoverOpen(true)}
-                onMouseLeave={() => setSyncPopoverOpen(false)}
               >
                 <button
                   type="button"
@@ -1816,8 +1831,6 @@ export function App() {
               <div
                 className="sync-cr-popover-wrapper"
                 style={{ position: "relative", display: "inline-block" }}
-                onMouseEnter={() => setSyncPopoverOpen(true)}
-                onMouseLeave={() => setSyncPopoverOpen(false)}
               >
                 <button
                   type="button"
@@ -2367,7 +2380,26 @@ export function App() {
                   }}
                 >
                   <Tag size={14} color="#0f766e" />
-                  <span>Next issue preview: <strong>{nextIssueNo || "..."}-01</strong></span>
+                  <span>Next issue preview: <strong>{createCounterModule || authUser?.oidcModules?.[0] || "ABAP"}-{nextIssueNo || "..."}-01</strong></span>
+                  {(authUser?.oidcModules?.length || 0) > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateModuleModal(true)}
+                      style={{
+                        marginLeft: "6px",
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        border: "1px solid #99f6e4",
+                        background: "#ffffff",
+                        color: "#0f766e",
+                        fontSize: "0.75rem",
+                        fontWeight: "600",
+                        cursor: "pointer"
+                      }}
+                    >
+                      Ganti Modul
+                    </button>
+                  ) : null}
                 </div>
               )}
 
@@ -3008,8 +3040,6 @@ export function App() {
               <div
                 className="sync-cr-popover-wrapper"
                 style={{ position: "relative", display: "inline-block" }}
-                onMouseEnter={() => setSyncPopoverOpen(true)}
-                onMouseLeave={() => setSyncPopoverOpen(false)}
               >
                 <button
                   type="button"
@@ -4041,6 +4071,7 @@ export function App() {
             mode="create"
             detail={null}
             accessUser={authUser}
+            counterModuleCode={createCounterModule || authUser?.oidcModules?.[0] || "ABAP"}
             layoutStyleOverride={createFormLayoutStyle}
             externalCreateMode={issueCreateMode}
             onExternalCreateModeChange={setIssueCreateMode}
@@ -4430,6 +4461,53 @@ export function App() {
       >
         {confirmModal.body}
       </UIModal>
+        <UIModal
+          isOpen={showCreateModuleModal}
+          onClose={() => {
+            if (!createCounterModule && authUser?.oidcModules?.length) {
+              setCreateCounterModule(authUser.oidcModules[0]);
+            }
+            setShowCreateModuleModal(false);
+          }}
+          title="Pilih Modul Issue"
+          subtitle="Anda terdaftar di beberapa modul. Pilih modul untuk penomoran Issue baru."
+          type="info"
+          confirmText="Tutup"
+          onConfirm={() => {
+            if (!createCounterModule && authUser?.oidcModules?.length) {
+              setCreateCounterModule(authUser.oidcModules[0]);
+            }
+            setShowCreateModuleModal(false);
+          }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "10px", paddingTop: "6px" }}>
+            {(authUser?.oidcModules || []).map((modCode) => {
+              const active = createCounterModule === modCode;
+              return (
+                <button
+                  key={modCode}
+                  type="button"
+                  onClick={() => {
+                    setCreateCounterModule(modCode);
+                    setShowCreateModuleModal(false);
+                  }}
+                  style={{
+                    padding: "12px 14px",
+                    borderRadius: "10px",
+                    border: active ? "2px solid #0f766e" : "1px solid #cbd5e1",
+                    background: active ? "#f0fdf4" : "#ffffff",
+                    color: active ? "#0f766e" : "#0f172a",
+                    fontWeight: "700",
+                    fontSize: "0.95rem",
+                    cursor: "pointer"
+                  }}
+                >
+                  {modCode}
+                </button>
+              );
+            })}
+          </div>
+        </UIModal>
     </main>
   );
 }
@@ -6143,7 +6221,8 @@ function IssueEditor({
   onCrReleased,
   onDirtyChange,
   canSendReminder = false,
-  accessUser
+  accessUser,
+  counterModuleCode
 }: {
   mode: "create" | "change";
   detail: IssueDetail | null;
@@ -6165,6 +6244,7 @@ function IssueEditor({
   onDirtyChange?: (dirty: boolean) => void;
   canSendReminder?: boolean;
   accessUser?: AuthUser | null;
+  counterModuleCode?: string;
 }) {
   const [form, setForm] = useState<IssueSavePayload>(() => issueFormFromDetail(detail));
   const initialFormRef = useRef<IssueSavePayload>(issueFormFromDetail(detail));
@@ -6693,8 +6773,8 @@ function IssueEditor({
 
   useEffect(() => {
     if (mode !== "create") return;
-    fetchNextIssueNumber().then((result) => setNextIssueNo(result.issueNo)).catch(() => setNextIssueNo(null));
-  }, [mode]);
+    fetchNextIssueNumber(counterModuleCode).then((result) => setNextIssueNo(result.issueNo)).catch(() => setNextIssueNo(null));
+  }, [mode, counterModuleCode]);
 
   useEffect(() => {
     if (mode !== "create" || createMode !== "sub" || !baseIssueSearch.trim()) {
@@ -6727,6 +6807,7 @@ function IssueEditor({
     const payload = {
       ...form,
       createMode: mode === "create" ? createMode : undefined,
+      counterModuleCode: mode === "create" && createMode === "new" ? (counterModuleCode || "ABAP") : form.counterModuleCode,
       issueNo: mode === "create" && createMode === "new" ? undefined : form.issueNo
     };
     setSaving(true);
@@ -6772,15 +6853,16 @@ function IssueEditor({
     setBaseIssueSearch(issue.issue_key);
     setShowBaseIssueCandidates(false);
     try {
-      const next = await fetchNextSubIssueNumber(issue.issue_no);
+      const next = await fetchNextSubIssueNumber(issue.issue_no, issue.counter_module_code);
       setForm((current) => ({
         ...current,
         createMode: "sub",
+        counterModuleCode: issue.counter_module_code,
         issueNo: issue.issue_no,
         subIssueNo: next.subIssueNo
       }));
     } catch {
-      setForm((current) => ({ ...current, createMode: "sub", issueNo: issue.issue_no, subIssueNo: "01" }));
+      setForm((current) => ({ ...current, createMode: "sub", counterModuleCode: issue.counter_module_code, issueNo: issue.issue_no, subIssueNo: "01" }));
     }
   }
 
@@ -6797,7 +6879,8 @@ function IssueEditor({
   const prdReady = Boolean(primaryCr?.prd_import_date || primaryLifecycle === "in_prd");
   const displayedIssueNo = mode === "create" && createMode === "new" ? nextIssueNo || "" : form.issueNo || "";
   const displayedSubIssueNo = form.subIssueNo || "01";
-  const issueKey = detail?.issue?.issue_key || [displayedIssueNo, displayedSubIssueNo].filter(Boolean).join("-");
+  const effectiveCounterModule = detail?.issue?.counter_module_code || form.counterModuleCode || counterModuleCode || "ABAP";
+  const issueKey = detail?.issue?.issue_key || [effectiveCounterModule, displayedIssueNo, displayedSubIssueNo].filter(Boolean).join("-");
   const isCancelled = (detail?.issue?.issue_status || form.sourceIssueStatus) === "cancelled";
   const formDisabled = mode === "change" && isCancelled;
   const canIssue = (key: PermissionKey) => can(accessUser, key);

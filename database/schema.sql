@@ -923,3 +923,100 @@ ALTER TABLE app_user_sessions
   ADD COLUMN IF NOT EXISTS oidc_access_token TEXT,
   ADD COLUMN IF NOT EXISTS oidc_refresh_token TEXT,
   ADD COLUMN IF NOT EXISTS oidc_expires_at TIMESTAMPTZ;
+
+-- Per-module Issue Number counter & OIDC user modules
+ALTER TABLE app_users
+  ADD COLUMN IF NOT EXISTS oidc_modules JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE issue_headers
+  ADD COLUMN IF NOT EXISTS counter_module_code TEXT;
+
+UPDATE issue_headers
+SET counter_module_code = 'ABAP'
+WHERE NULLIF(trim(counter_module_code), '') IS NULL;
+
+ALTER TABLE issue_headers
+  ALTER COLUMN counter_module_code SET DEFAULT 'ABAP',
+  ALTER COLUMN counter_module_code SET NOT NULL;
+
+INSERT INTO issue_module_links (issue_id, module_id)
+SELECT ih.id, m.id
+FROM issue_headers ih
+JOIN module_master m ON upper(trim(m.code)) = 'ABAP'
+WHERE ih.counter_module_code = 'ABAP'
+  AND NOT EXISTS (
+    SELECT 1 FROM issue_module_links im WHERE im.issue_id = ih.id
+  )
+ON CONFLICT DO NOTHING;
+
+DO $$
+DECLARE
+  old_con_name TEXT;
+BEGIN
+  SELECT c.conname INTO old_con_name
+  FROM pg_constraint c
+  WHERE c.conrelid = 'issue_headers'::regclass
+    AND c.contype = 'u'
+    AND (
+      SELECT array_agg(a.attname::text ORDER BY k.ord)
+      FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+    ) = ARRAY['issue_no', 'sub_issue_no'];
+
+  IF old_con_name IS NOT NULL THEN
+    EXECUTE format('ALTER TABLE issue_headers DROP CONSTRAINT %I', old_con_name);
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'issue_headers'::regclass
+      AND conname = 'issue_headers_counter_module_issue_no_sub_key'
+  ) THEN
+    ALTER TABLE issue_headers
+      ADD CONSTRAINT issue_headers_counter_module_issue_no_sub_key
+      UNIQUE (counter_module_code, issue_no, sub_issue_no);
+  END IF;
+END
+$$;
+
+CREATE INDEX IF NOT EXISTS idx_issue_headers_counter_module_issue_no
+  ON issue_headers(counter_module_code, issue_no);
+
+-- Auto-link existing unlinked app_users to active issue_people by email (1-to-1 safe)
+WITH candidate_links AS (
+  SELECT DISTINCT ON (p.id)
+    u.id AS user_id,
+    p.id AS person_id
+  FROM app_users u
+  JOIN issue_people p
+    ON lower(trim(coalesce(u.email, ''))) = lower(trim(coalesce(p.email, '')))
+  WHERE u.person_id IS NULL
+    AND u.deleted_at IS NULL
+    AND NULLIF(trim(coalesce(u.email, '')), '') IS NOT NULL
+    AND p.is_active = true
+    AND NOT EXISTS (
+      SELECT 1 FROM app_users other WHERE other.person_id = p.id
+    )
+  ORDER BY p.id, u.is_active DESC, u.id
+),
+deduped_users AS (
+  SELECT DISTINCT ON (user_id) user_id, person_id
+  FROM candidate_links
+  ORDER BY user_id, person_id
+)
+UPDATE app_users u
+SET person_id = d.person_id,
+    updated_at = now()
+FROM deduped_users d
+WHERE u.id = d.user_id
+  AND u.person_id IS NULL;
+
+-- Backfill unclassified parent CR transport requests using cr_module_code(description)
+UPDATE cr_requests cr
+SET module_id = m.id
+FROM module_master m
+WHERE cr.parent_request IS NULL
+  AND cr.module_id IS NULL
+  AND m.module_group = 'SAP'
+  AND m.code = cr_module_code(cr.description);

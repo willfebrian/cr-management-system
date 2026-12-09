@@ -194,6 +194,7 @@ export type CrDetail = {
 
 export type IssueRow = {
   modules?: import("./moduleTypes").ModuleSummary[];
+  counter_module_code?: string;
   id: number;
   issue_no: number;
   sub_issue_no: string;

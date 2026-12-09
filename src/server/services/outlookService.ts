@@ -132,8 +132,24 @@ export async function sendConfiguredMcpEmail(
   });
 }
 
-export async function testConfiguredMcpEmail(rawConfig: string, fetchImpl: typeof fetch = fetch) {
-  const result = await discoverMcpEmailServer(parseMcpEmailConfig(rawConfig), fetchImpl);
+export async function testConfiguredMcpEmail(
+  rawConfig: string,
+  fetchImpl: typeof fetch = fetch,
+  options: { sessionToken?: string; oidcTokenProvider?: OidcTokenProvider } = {}
+) {
+  let mcpConfig: McpEmailConfig;
+  let oidcTokenProvider = options.oidcTokenProvider;
+  if (config.oidc.enabled || options.oidcTokenProvider) {
+    const resolved = await resolveMcpRuntimeConfig(
+      { outlook_mcp_config: rawConfig },
+      { fetchImpl, sessionToken: options.sessionToken, oidcTokenProvider: options.oidcTokenProvider }
+    );
+    mcpConfig = resolved.mcpConfig;
+    oidcTokenProvider = resolved.oidcTokenProvider;
+  } else {
+    mcpConfig = parseMcpEmailConfig(rawConfig);
+  }
+  const result = await discoverMcpEmailServer(mcpConfig, fetchImpl, oidcTokenProvider);
   return {
     ok: true as const,
     serverName: result.server.name,

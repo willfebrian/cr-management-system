@@ -24,6 +24,7 @@ export type OidcPrincipal = {
   positions: OidcPosition[];
   roles: string[];
   oidcPosition: string;
+  moduleClues?: string[];
   accessToken: string;
   refreshToken: string;
   expiresAt: Date | null;
@@ -292,6 +293,46 @@ async function postOidcLogin(
   return resp;
 }
 
+function extractJwtOrgUnitClues(accessToken: string): string[] {
+  try {
+    const parts = accessToken.split(".");
+    if (parts.length !== 3 || !parts[1]) return [];
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, any>;
+    const orgUnits = Array.isArray(payload?.org_units) ? payload.org_units : [];
+    const clues: string[] = [];
+    for (const unit of orgUnits) {
+      if (!unit || typeof unit !== "object") continue;
+      for (const field of [unit.division, unit.position, unit.department]) {
+        if (typeof field === "string" && field.trim()) clues.push(field.trim());
+      }
+    }
+    return clues;
+  } catch {
+    return [];
+  }
+}
+
+export function extractUserModuleCodes(clues: string[], knownModuleCodes: string[]): string[] {
+  const normalizedKnown = knownModuleCodes
+    .map((code) => String(code || "").trim().toUpperCase())
+    .filter(Boolean);
+  if (!clues.length || !normalizedKnown.length) return [];
+
+  const matched = new Set<string>();
+  for (const rawClue of clues) {
+    const upperClue = String(rawClue || "").trim().toUpperCase();
+    if (!upperClue) continue;
+    for (const code of normalizedKnown) {
+      const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const pattern = new RegExp(`(?:^|[^A-Z0-9])${escaped}(?:$|[^A-Z0-9])`);
+      if (pattern.test(upperClue)) {
+        matched.add(code);
+      }
+    }
+  }
+  return [...matched];
+}
+
 export async function authenticateOidc(
   username: string,
   password: string,
@@ -324,6 +365,10 @@ export async function authenticateOidc(
   const positions = extractAllPositions(userInfo);
   const roles = extractRoles(userInfo);
   const departments = extractDepartments(userInfo);
+  const moduleClues = [
+    ...positions.map((p) => p.name),
+    ...extractJwtOrgUnitClues(accessToken)
+  ];
   const displayName = String(
     userInfo.displayName || userInfo.display_name || userInfo.fullName || userInfo.name || username
   ).trim();
@@ -339,6 +384,7 @@ export async function authenticateOidc(
     positions,
     roles,
     oidcPosition: positions[0]?.name || "",
+    moduleClues,
     accessToken,
     refreshToken,
     expiresAt: computeOidcExpiresAt(accessToken, data?.expiresIn),
@@ -421,6 +467,7 @@ export type SyncedOidcUser = {
   email: string;
   department: string;
   authSource: string;
+  oidcModules: string[];
   isReminder: boolean;
   permissions: PermissionKey[];
 };
@@ -438,6 +485,23 @@ export async function syncOidcUser(
 
   try {
     await client.query("BEGIN");
+
+    let knownModuleCodes: string[] = [];
+    try {
+      const modRes = await client.query<{ code: string }>(
+        `SELECT code FROM module_master WHERE is_active = true ORDER BY code`
+      );
+      knownModuleCodes = (modRes.rows || []).map((row) => String(row.code || "").trim().toUpperCase()).filter(Boolean);
+    } catch {
+      knownModuleCodes = [];
+    }
+    const clueList = [
+      ...(principal.moduleClues || []),
+      ...principal.positions.map((p) => p.name),
+      effectivePosition
+    ].filter(Boolean);
+    const oidcModules = extractUserModuleCodes(clueList, knownModuleCodes);
+    const oidcModulesJson = JSON.stringify(oidcModules);
 
     const existingRes = await client.query(
       `SELECT id, username, role, is_active, deleted_at
@@ -463,11 +527,12 @@ export async function syncOidcUser(
            display_name,
            email,
            department,
-           auth_source
+           auth_source,
+           oidc_modules
          )
-         VALUES ($1, '', $2, true, $3, $4, $5, $6, $7, $8, 'oidc')
+         VALUES ($1, '', $2, true, $3, $4, $5, $6, $7, $8, 'oidc', $9::jsonb)
          RETURNING id, username, role, is_active, must_change_password, last_login_at,
-                   display_name, oidc_position, email, department, auth_source`,
+                   display_name, oidc_position, email, department, auth_source, oidc_modules, person_id`,
         [
           normalizedUsername,
           effectiveRole,
@@ -476,7 +541,8 @@ export async function syncOidcUser(
           effectivePosition,
           principal.displayName || normalizedUsername,
           principal.email || null,
-          principal.department || null
+          principal.department || null,
+          oidcModulesJson
         ]
       );
       userRow = insertRes.rows[0];
@@ -501,7 +567,8 @@ export async function syncOidcUser(
         oidc_position: effectivePosition,
         email: principal.email || null,
         department: principal.department || null,
-        auth_source: "oidc"
+        auth_source: "oidc",
+        oidc_modules: oidcModules
       };
     } else {
       const updateRes = await client.query(
@@ -514,10 +581,11 @@ export async function syncOidcUser(
                 email = $7,
                 department = $8,
                 auth_source = 'oidc',
+                oidc_modules = $9::jsonb,
                 updated_at = now()
           WHERE id = $1
           RETURNING id, username, role, is_active, must_change_password, last_login_at,
-                    display_name, oidc_position, email, department, auth_source`,
+                    display_name, oidc_position, email, department, auth_source, oidc_modules, person_id`,
         [
           existing.id,
           effectiveRole,
@@ -526,10 +594,44 @@ export async function syncOidcUser(
           effectivePosition,
           principal.displayName || normalizedUsername,
           principal.email || null,
-          principal.department || null
+          principal.department || null,
+          oidcModulesJson
         ]
       );
       userRow = updateRes.rows[0];
+    }
+
+    if (!existing?.deleted_at && !userRow.person_id && principal.email) {
+      try {
+        const personMatch = await client.query<{ id: number }>(
+          `SELECT p.id
+             FROM issue_people p
+            WHERE lower(trim(coalesce(p.email, ''))) = lower(trim($1))
+              AND p.is_active = true
+              AND NOT EXISTS (
+                SELECT 1 FROM app_users other
+                 WHERE other.person_id = p.id
+                   AND other.id <> $2
+              )
+            ORDER BY p.id
+            LIMIT 1`,
+          [principal.email, userRow.id]
+        );
+        const matchedPersonId = personMatch.rows[0]?.id;
+        if (matchedPersonId) {
+          await client.query(
+            `UPDATE app_users
+                SET person_id = $1,
+                    updated_at = now()
+              WHERE id = $2
+                AND person_id IS NULL`,
+            [matchedPersonId, userRow.id]
+          );
+          userRow.person_id = matchedPersonId;
+        }
+      } catch {
+        // Ignore if issue_people lookup fails in isolated unit-test mocks
+      }
     }
 
     const reminderRes = await client.query(
@@ -560,6 +662,7 @@ export async function syncOidcUser(
       email: userRow.email || "",
       department: userRow.department || "",
       authSource: userRow.auth_source || "oidc",
+      oidcModules: Array.isArray(userRow.oidc_modules) ? userRow.oidc_modules : oidcModules,
       isReminder: Boolean(reminderRes.rows[0]?.isReminder),
       permissions
     };

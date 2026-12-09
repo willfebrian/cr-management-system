@@ -209,6 +209,7 @@ function filenameFromDisposition(disposition: string | null) {
 
 export type IssueSavePayload = {
   moduleIds?: number[];
+  counterModuleCode?: string;
   id?: number;
   createMode?: "new" | "sub";
   issueNo?: number | string;
@@ -256,12 +257,16 @@ export async function fetchIssueStatusOptions(): Promise<{ rows: Array<{ issue_s
   return fetchJson("/api/issues/status-options");
 }
 
-export async function fetchNextIssueNumber(): Promise<{ issueNo: number }> {
-  return fetchJson("/api/issues/next-number");
+export async function fetchNextIssueNumber(moduleCode?: string): Promise<{ issueNo: number; counterModuleCode?: string; issueKey?: string }> {
+  const params = new URLSearchParams();
+  if (moduleCode?.trim()) params.set("moduleCode", moduleCode.trim().toUpperCase());
+  const suffix = params.toString() ? `?${params}` : "";
+  return fetchJson(`/api/issues/next-number${suffix}`);
 }
 
-export async function fetchNextSubIssueNumber(issueNo: number | string): Promise<{ issueNo: number; subIssueNo: string }> {
+export async function fetchNextSubIssueNumber(issueNo: number | string, moduleCode?: string): Promise<{ issueNo: number; counterModuleCode?: string; subIssueNo: string }> {
   const params = new URLSearchParams({ issueNo: String(issueNo) });
+  if (moduleCode?.trim()) params.set("moduleCode", moduleCode.trim().toUpperCase());
   return fetchJson(`/api/issues/next-sub-issue?${params}`);
 }
 
@@ -620,6 +625,7 @@ export type AuthUser = {
   email?: string | null;
   department?: string | null;
   authSource?: "oidc" | "local";
+  oidcModules?: string[];
 };
 export async function fetchAuthMode() { return fetchJson<{ oidcEnabled: boolean }>("/api/auth/mode"); }
 export async function login(username: string, password: string) { return fetchJson<{ user: AuthUser }>("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) }); }

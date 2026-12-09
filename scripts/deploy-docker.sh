@@ -47,6 +47,9 @@ if grep -q "^${next^^}_IMAGE_TAG=" "$STATE_DIR/compose.env"; then
   sed -i "s/^${next^^}_IMAGE_TAG=.*/${next^^}_IMAGE_TAG=$tag/" "$STATE_DIR/compose.env"
 fi
 
+log "Applying database schema migration"
+"${COMPOSE[@]}" --profile "$next" run --rm --no-deps "$next" node scripts/apply-schema.mjs
+
 log "Starting candidate slot $next on 127.0.0.1:$next_port"
 "${COMPOSE[@]}" --profile "$next" up -d --no-build --force-recreate "$next"
 

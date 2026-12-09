@@ -23,13 +23,21 @@ import { draftIssueReminderWithAi, previewIssueReminder, sendIssueReminder } fro
 
 export const crRoutes = Router();
 
+function resolveUserCrModuleScope(req: { authUser?: { role?: string; oidcModules?: string[] } }): string[] | undefined {
+  if (!req.authUser || req.authUser.role === "ADMIN") return undefined;
+  const modules = (req.authUser.oidcModules || []).map((m) => String(m).trim().toUpperCase()).filter(Boolean);
+  return modules.length ? modules : undefined;
+}
+
 crRoutes.get("/cr/export", requirePermission("transport.export"), async (req, res, next) => {
   try {
     await assertDatabaseConfigured();
     const data = await exportCrReport({
       status: stringQuery(req.query.status), lifecycleStatus: stringQuery(req.query.lifecycleStatus),
       agingDays: numberQuery(req.query.agingDays, 0), sapSystemCode: stringQuery(req.query.sapSystemCode),
-      owner: stringQuery(req.query.owner), moduleCode: stringQuery(req.query.moduleCode), q: stringQuery(req.query.q),
+      owner: stringQuery(req.query.owner), moduleCode: stringQuery(req.query.moduleCode),
+      allowedModuleCodes: resolveUserCrModuleScope(req),
+      q: stringQuery(req.query.q),
       fromDate: stringQuery(req.query.fromDate), toDate: stringQuery(req.query.toDate)
     });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -103,6 +111,7 @@ crRoutes.get("/cr", requirePermission("transport.view"), async (_req, res, next)
         sapSystemCode: stringQuery(_req.query.sapSystemCode),
         owner: stringQuery(_req.query.owner),
         moduleCode: stringQuery(_req.query.moduleCode),
+        allowedModuleCodes: resolveUserCrModuleScope(_req),
         q: stringQuery(_req.query.q),
         fromDate: stringQuery(_req.query.fromDate),
         toDate: stringQuery(_req.query.toDate),
@@ -115,17 +124,20 @@ crRoutes.get("/cr", requirePermission("transport.view"), async (_req, res, next)
   }
 });
 
-crRoutes.get("/cr/owners", requirePermission("transport.view"), async (_req, res, next) => {
+crRoutes.get("/cr/owners", requirePermission("transport.view"), async (req, res, next) => {
   try {
     await assertDatabaseConfigured();
-    res.json({ rows: await listCrOwners() });
+    res.json({ rows: await listCrOwners(resolveUserCrModuleScope(req)) });
   } catch (error) { next(error); }
 });
 
-crRoutes.get("/cr-modules", requirePermission("transport.view"), async (_req, res, next) => {
+crRoutes.get("/cr-modules", requirePermission("transport.view"), async (req, res, next) => {
   try {
     await assertDatabaseConfigured();
-    res.json({ rows: await listModules({ group: "SAP" }) });
+    const allModules = await listModules({ group: "SAP" });
+    const scope = resolveUserCrModuleScope(req);
+    const rows = scope ? allModules.filter((m) => scope.includes(String(m.code).trim().toUpperCase())) : allModules;
+    res.json({ rows });
   } catch (error) { next(error); }
 });
 
@@ -176,10 +188,13 @@ crRoutes.get("/issues/status-options", requirePermission("issue.view"), async (_
   }
 });
 
-crRoutes.get("/issues/next-number", requirePermission("issue.create"), async (_req, res, next) => {
+crRoutes.get("/issues/next-number", requirePermission("issue.create"), async (req, res, next) => {
   try {
     await assertDatabaseConfigured();
-    res.json(await getNextIssueNumber());
+    const requestedModule = stringQuery(req.query.moduleCode);
+    const userModules = req.authUser?.oidcModules || [];
+    const effectiveModule = requestedModule || (userModules.length === 1 ? userModules[0] : "ABAP");
+    res.json(await getNextIssueNumber(effectiveModule));
   } catch (error) {
     next(error);
   }
@@ -188,7 +203,7 @@ crRoutes.get("/issues/next-number", requirePermission("issue.create"), async (_r
 crRoutes.get("/issues/next-sub-issue", requirePermission("issue.create"), async (req, res, next) => {
   try {
     await assertDatabaseConfigured();
-    res.json(await getNextSubIssueNumber(numberQuery(req.query.issueNo, 0)));
+    res.json(await getNextSubIssueNumber(numberQuery(req.query.issueNo, 0), stringQuery(req.query.moduleCode)));
   } catch (error) {
     next(error);
   }
@@ -438,8 +453,13 @@ crRoutes.post("/issues", requirePermission("issue.create"), async (req, res, nex
   try {
     await assertDatabaseConfigured();
     const isNew = !req.body?.id;
-    const result = await saveIssue(req.body || {}, req.authUser!);
-    const issueKey = result.issue ? `${result.issue.issue_no}-${result.issue.sub_issue_no}` : (req.body?.issueName || "");
+    const userModules = req.authUser?.oidcModules || [];
+    const defaultModuleCode = !req.body?.counterModuleCode && isNew && userModules.length === 1 ? userModules[0] : undefined;
+    const result = await saveIssue(
+      defaultModuleCode ? { ...(req.body || {}), counterModuleCode: defaultModuleCode } : (req.body || {}),
+      req.authUser!
+    );
+    const issueKey = result.issue?.issue_key || (result.issue ? `${result.issue.issue_no}-${result.issue.sub_issue_no}` : (req.body?.issueName || ""));
     const user = await resolveAuthUser(req);
     const username = user?.username || "system";
     await recordActivityLog({

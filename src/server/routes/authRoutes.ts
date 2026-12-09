@@ -26,7 +26,8 @@ export const publicUser = (user: any) => ({
   oidcPosition: user.oidcPosition ?? user.oidc_position ?? null,
   email: user.email ?? null,
   department: user.department ?? null,
-  authSource: user.authSource ?? user.auth_source ?? null
+  authSource: user.authSource ?? user.auth_source ?? null,
+  oidcModules: Array.isArray(user.oidcModules ?? user.oidc_modules) ? (user.oidcModules ?? user.oidc_modules) : []
 });
 import { recordActivityLog } from "../db/auditRepository.js";
 

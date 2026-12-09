@@ -27,7 +27,7 @@ outlookRoutes.post("/test-mcp-connection", requirePermission("settings.general")
       `SELECT setting_value FROM app_settings WHERE setting_key = 'outlook_mcp_config' LIMIT 1`
     );
     const resolvedConfig = mergeMaskedMcpEmailConfig(configJson, stored.rows[0]?.setting_value);
-    res.json(await testConfiguredMcpEmail(resolvedConfig));
+    res.json(await testConfiguredMcpEmail(resolvedConfig, fetch, { sessionToken: req.authToken }));
   } catch (error) {
     next(error);
   }

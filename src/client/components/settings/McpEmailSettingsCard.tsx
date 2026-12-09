@@ -1,4 +1,6 @@
-import { Activity, Loader2, Mail } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, Loader2, Mail, ShieldCheck } from "lucide-react";
+import { fetchAuthMode } from "../../api";
 
 export type McpConnectionStatus = {
   type: "idle" | "success" | "error";
@@ -46,6 +48,7 @@ export function McpEmailSettingsCard({
   validationError,
   connectionStatus,
   testing,
+  oidcEnabled: oidcEnabledOverride,
   onConfigChange,
   onMaxEmailsChange,
   onMaxBodyCharsChange,
@@ -57,11 +60,29 @@ export function McpEmailSettingsCard({
   validationError: string;
   connectionStatus: McpConnectionStatus;
   testing: boolean;
+  oidcEnabled?: boolean;
   onConfigChange: (value: string) => void;
   onMaxEmailsChange: (value: string) => void;
   onMaxBodyCharsChange: (value: string) => void;
   onTestConnection: () => void;
 }) {
+  const [detectedOidc, setDetectedOidc] = useState(false);
+
+  useEffect(() => {
+    if (oidcEnabledOverride !== undefined || typeof window === "undefined") return;
+    let active = true;
+    fetchAuthMode()
+      .then((res) => {
+        if (active) setDetectedOidc(Boolean(res?.oidcEnabled));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [oidcEnabledOverride]);
+
+  const oidcActive = oidcEnabledOverride ?? detectedOidc;
+
   return (
     <section className="mcp-email-settings-card">
       <div className="mcp-email-settings-heading">
@@ -74,19 +95,44 @@ export function McpEmailSettingsCard({
 
       <div className="mcp-email-settings-grid">
         <div className="mcp-email-settings-pane mcp-email-settings-json-pane">
-          <label htmlFor="outlook-mcp-config">MCP CONFIGURATION (JSON)</label>
-          <textarea
-            id="outlook-mcp-config"
-            value={configJson}
-            onChange={(event) => onConfigChange(event.target.value)}
-            spellCheck={false}
-            aria-invalid={Boolean(validationError)}
-            aria-describedby={validationError ? "outlook-mcp-config-error" : "outlook-mcp-config-help"}
-          />
-          {validationError ? (
-            <small id="outlook-mcp-config-error" className="mcp-email-settings-error" role="alert">{validationError}</small>
+          {oidcActive ? (
+            <div
+              style={{
+                padding: "16px",
+                borderRadius: "10px",
+                background: "#f0fdf4",
+                border: "1px solid #bbf7d0",
+                color: "#0f766e",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "0.9rem" }}>
+                <ShieldCheck size={18} />
+                <span>Terkelola Otomatis via Central OIDC</span>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.82rem", lineHeight: 1.5, color: "#115e59" }}>
+                Koneksi dan token MCP Email otomatis memakai sesi Central OIDC masing-masing user yang login. Konfigurasi JSON manual tidak diperlukan saat mode OIDC aktif.
+              </p>
+            </div>
           ) : (
-            <small id="outlook-mcp-config-help">JSON is validated automatically. Authorization is masked after saving.</small>
+            <>
+              <label htmlFor="outlook-mcp-config">MCP CONFIGURATION (JSON)</label>
+              <textarea
+                id="outlook-mcp-config"
+                value={configJson}
+                onChange={(event) => onConfigChange(event.target.value)}
+                spellCheck={false}
+                aria-invalid={Boolean(validationError)}
+                aria-describedby={validationError ? "outlook-mcp-config-error" : "outlook-mcp-config-help"}
+              />
+              {validationError ? (
+                <small id="outlook-mcp-config-error" className="mcp-email-settings-error" role="alert">{validationError}</small>
+              ) : (
+                <small id="outlook-mcp-config-help">JSON is validated automatically. Authorization is masked after saving.</small>
+              )}
+            </>
           )}
         </div>
 
@@ -122,7 +168,7 @@ export function McpEmailSettingsCard({
             type="button"
             className="mcp-email-settings-test"
             onClick={onTestConnection}
-            disabled={testing || Boolean(validationError)}
+            disabled={testing || (!oidcActive && Boolean(validationError))}
           >
             {testing ? <Loader2 size={14} className="spinner" /> : <Activity size={14} />}
             {testing ? "Testing MCP Connection..." : "Test MCP Connection"}

@@ -23,6 +23,7 @@ export type IssueFilters = import("../modules/moduleFilters.js").ModuleFilters &
 
 export type IssueSavePayload = {
   moduleIds?: number[];
+  counterModuleCode?: string;
   id?: number;
   createMode?: "new" | "sub";
   issueNo?: number | string;
@@ -122,6 +123,7 @@ export async function listIssues(filters: IssueFilters = {}) {
     where.push(`(
       upper(h.issue_name) LIKE $${params.length}
       OR upper(h.issue_no::text || '-' || h.sub_issue_no) LIKE $${params.length}
+      OR upper(trim(h.counter_module_code) || '-' || h.issue_no::text || '-' || h.sub_issue_no) LIKE $${params.length}
       OR upper(coalesce(h.requester_name_snapshot, '')) LIKE $${params.length}
       OR upper(coalesce(h.abaper_name_snapshot, '')) LIKE $${params.length}
       OR upper(coalesce(h.problem_analysis, '')) LIKE $${params.length}
@@ -150,9 +152,10 @@ export async function listIssues(filters: IssueFilters = {}) {
     SELECT
       h.id,
       ${issueModulesSql("h.id")} AS modules,
+      h.counter_module_code,
       h.issue_no,
       h.sub_issue_no,
-      h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
+      upper(trim(h.counter_module_code)) || '-' || h.issue_no::text || '-' || h.sub_issue_no AS issue_key,
       h.issue_name,
       h.requester_name_snapshot,
       h.abaper_name_snapshot,
@@ -720,9 +723,10 @@ export async function getIssueDetail(id: number) {
       SELECT
         id,
         ${issueModulesSql("issue_headers.id")} AS modules,
+        counter_module_code,
         issue_no,
         sub_issue_no,
-        issue_no::text || '-' || sub_issue_no AS issue_key,
+        upper(trim(counter_module_code)) || '-' || issue_no::text || '-' || sub_issue_no AS issue_key,
         issue_name,
         requester_name_snapshot,
         problem_analysis,
@@ -950,25 +954,38 @@ export async function getIssueStatusOptions() {
   return rows;
 }
 
-export async function getNextIssueNumber() {
-  return { issueNo: await nextIssueNo(pool) };
+export function normalizeCounterModuleCode(raw?: string | null): string {
+  const cleaned = String(raw || "").trim().toUpperCase();
+  return cleaned || "ABAP";
 }
 
-export async function getNextSubIssueNumber(issueNo: number | string) {
+export async function getNextIssueNumber(moduleCode?: string) {
+  const counterModuleCode = normalizeCounterModuleCode(moduleCode);
+  const issueNo = await nextIssueNo(pool, counterModuleCode);
+  return {
+    issueNo,
+    counterModuleCode,
+    issueKey: `${counterModuleCode}-${issueNo}-01`
+  };
+}
+
+export async function getNextSubIssueNumber(issueNo: number | string, moduleCode?: string) {
   const parsedIssueNo = Number(issueNo);
   if (!Number.isFinite(parsedIssueNo) || parsedIssueNo <= 0) throw new Error("Issue number is invalid.");
+  const counterModuleCode = normalizeCounterModuleCode(moduleCode);
 
   const { rows } = await pool.query(`
     SELECT sub_issue_no
     FROM issue_headers
-    WHERE issue_no = $1
+    WHERE counter_module_code = $1
+      AND issue_no = $2
     ORDER BY sub_issue_no
-  `, [parsedIssueNo]);
+  `, [counterModuleCode, parsedIssueNo]);
 
   const used = new Set(rows.map((row) => Number(String(row.sub_issue_no || "").replace(/\D/g, ""))).filter((value) => Number.isFinite(value) && value > 0));
   let next = 1;
   while (used.has(next)) next += 1;
-  return { issueNo: parsedIssueNo, subIssueNo: String(next).padStart(2, "0") };
+  return { issueNo: parsedIssueNo, counterModuleCode, subIssueNo: String(next).padStart(2, "0") };
 }
 
 export async function searchIssuePeople(q = "", role?: string) {
@@ -1104,9 +1121,11 @@ export async function saveIssue(payload: IssueSavePayload, actor: AuthUser) {
     await client.query("BEGIN");
 
     let storedReferences: IssueReferenceSets = { crLinks: [], glpiTickets: [], crHelpdeskNumbers: [] };
+    let existingCounterModuleCode: string | null = null;
     if (payload.id) {
-      const locked = await client.query("SELECT id FROM issue_headers WHERE id = $1 FOR UPDATE", [payload.id]);
+      const locked = await client.query("SELECT id, counter_module_code FROM issue_headers WHERE id = $1 FOR UPDATE", [payload.id]);
       if (!locked.rows[0]) throw new Error("Issue not found.");
+      existingCounterModuleCode = locked.rows[0].counter_module_code;
       const [cr, glpi, helpdesk] = await Promise.all([
         client.query("SELECT trkorr FROM issue_cr_links WHERE issue_id = $1 ORDER BY trkorr", [payload.id]),
         client.query("SELECT ticket_number FROM issue_glpi_tickets WHERE issue_id = $1 ORDER BY ticket_number", [payload.id]),
@@ -1121,12 +1140,26 @@ export async function saveIssue(payload: IssueSavePayload, actor: AuthUser) {
     assertIssueReferenceChangesAllowed(payload, storedReferences, actor);
 
     const requestedIssueNo = Number(payload.issueNo);
+    let counterModuleCode = existingCounterModuleCode
+      ? normalizeCounterModuleCode(existingCounterModuleCode)
+      : normalizeCounterModuleCode(payload.counterModuleCode);
+
+    if (!payload.id && payload.createMode === "sub" && Number.isFinite(requestedIssueNo) && requestedIssueNo > 0 && !payload.counterModuleCode) {
+      const baseRes = await client.query(
+        `SELECT counter_module_code FROM issue_headers WHERE issue_no = $1 ORDER BY id LIMIT 1`,
+        [requestedIssueNo]
+      );
+      if (baseRes.rows[0]?.counter_module_code) {
+        counterModuleCode = normalizeCounterModuleCode(baseRes.rows[0].counter_module_code);
+      }
+    }
+
     const issueNo = payload.id
       ? requestedIssueNo
       : payload.createMode === "sub" && Number.isFinite(requestedIssueNo) && requestedIssueNo > 0
         ? requestedIssueNo
-        : await nextIssueNo(client);
-    const subIssueNo = textOrNull(payload.subIssueNo) || (payload.id ? "01" : payload.createMode === "sub" ? (await nextSubIssueNo(client, issueNo)) : "01");
+        : await nextIssueNo(client, counterModuleCode);
+    const subIssueNo = textOrNull(payload.subIssueNo) || (payload.id ? "01" : payload.createMode === "sub" ? (await nextSubIssueNo(client, issueNo, counterModuleCode)) : "01");
     if (!Number.isFinite(issueNo) || issueNo <= 0) throw new Error("Issue number is invalid.");
 
     const requesterNames = splitNames(payload.requesterNames);
@@ -1181,15 +1214,30 @@ export async function saveIssue(payload: IssueSavePayload, actor: AuthUser) {
         INSERT INTO issue_headers (
           issue_no, sub_issue_no, issue_name, requester_person_id, requester_name_snapshot,
           problem_analysis, impact_analysis, abaper_person_id, abaper_name_snapshot,
-          email_subject, create_issue_date, issue_status, cancelled_date, cancelled_reason
+          email_subject, create_issue_date, issue_status, cancelled_date, cancelled_reason,
+          counter_module_code
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12, $13::timestamptz, $14)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12, $13::timestamptz, $14, $15)
         RETURNING id
-      `, headerParams);
+      `, [...headerParams, counterModuleCode]);
       issueId = Number(insert.rows[0].id);
     }
 
-    if (payload.moduleIds !== undefined) await replaceIssueModules(client, issueId, payload.moduleIds, actor);
+    let effectiveModuleIds = payload.moduleIds;
+    if (!payload.id) {
+      const modRes = await client.query<{ id: number }>(
+        `SELECT id FROM module_master WHERE upper(trim(code)) = $1 LIMIT 1`,
+        [counterModuleCode]
+      );
+      const counterModuleId = modRes.rows[0]?.id ? Number(modRes.rows[0].id) : null;
+      if (counterModuleId) {
+        const set = new Set((effectiveModuleIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0));
+        set.add(counterModuleId);
+        effectiveModuleIds = [...set];
+      }
+    }
+
+    if (effectiveModuleIds !== undefined) await replaceIssueModules(client, issueId, effectiveModuleIds, actor);
     if (payload.glpiTickets !== undefined) await replaceGlpiTickets(client, issueId, payload.glpiTickets);
     if (payload.crHelpdeskNumbers !== undefined) await replaceCrHelpdeskNumbers(client, issueId, payload.crHelpdeskNumbers);
     if (payload.crLinks !== undefined) await replaceCrLinks(client, issueId, payload.crLinks);
@@ -1291,25 +1339,29 @@ function deriveIssueProcessStatus(sourceStatus: string | undefined, crLinks: Arr
   return primary.lifecycle_status === "in_prd" ? "ok" : "in_progress";
 }
 
-async function nextIssueNo(client: Pick<typeof pool, "query">) {
+export async function nextIssueNo(client: Pick<typeof pool, "query">, counterModuleCode = "ABAP") {
+  const normalizedModule = normalizeCounterModuleCode(counterModuleCode);
   const yearPrefix = Number(String(new Date().getFullYear()).slice(-2));
   const lower = yearPrefix * 1000;
   const upper = lower + 999;
   const { rows } = await client.query(`
     SELECT COALESCE(MAX(issue_no), $1)::int AS max_issue_no
     FROM issue_headers
-    WHERE issue_no BETWEEN $1 AND $2
-  `, [lower, upper]);
+    WHERE counter_module_code = $3
+      AND issue_no BETWEEN $1 AND $2
+  `, [lower, upper, normalizedModule]);
   return Number(rows[0].max_issue_no) + 1;
 }
 
-async function nextSubIssueNo(client: Pick<typeof pool, "query">, issueNo: number) {
+async function nextSubIssueNo(client: Pick<typeof pool, "query">, issueNo: number, counterModuleCode = "ABAP") {
+  const normalizedModule = normalizeCounterModuleCode(counterModuleCode);
   const { rows } = await client.query(`
     SELECT sub_issue_no
     FROM issue_headers
-    WHERE issue_no = $1
+    WHERE counter_module_code = $1
+      AND issue_no = $2
     ORDER BY sub_issue_no
-  `, [issueNo]);
+  `, [normalizedModule, issueNo]);
   const used = new Set(rows.map((row) => Number(String(row.sub_issue_no || "").replace(/\D/g, ""))).filter((value) => Number.isFinite(value) && value > 0));
   let next = 1;
   while (used.has(next)) next += 1;
