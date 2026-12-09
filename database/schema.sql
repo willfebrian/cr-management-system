@@ -1020,3 +1020,54 @@ WHERE cr.parent_request IS NULL
   AND cr.module_id IS NULL
   AND m.module_group = 'SAP'
   AND m.code = cr_module_code(cr.description);
+
+-- Personal MCP Access Tokens & Audit Trail
+CREATE TABLE IF NOT EXISTS mcp_tokens (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL UNIQUE REFERENCES app_users(id) ON DELETE CASCADE,
+  username TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT 'External AI Client',
+  token_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  token_encrypted TEXT,
+  permission_mode TEXT NOT NULL DEFAULT 'read' CHECK (permission_mode IN ('read', 'write')),
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  last_used_at TIMESTAMPTZ,
+  last_tool TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS mcp_audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT REFERENCES app_users(id) ON DELETE SET NULL,
+  username TEXT NOT NULL,
+  token_id BIGINT REFERENCES mcp_tokens(id) ON DELETE SET NULL,
+  token_name TEXT,
+  client_app TEXT,
+  client_ip TEXT,
+  tool_name TEXT NOT NULL,
+  permission_mode TEXT NOT NULL DEFAULT 'read',
+  arguments_summary TEXT,
+  status TEXT NOT NULL DEFAULT 'SUCCESS' CHECK (status IN ('SUCCESS', 'DENIED', 'ERROR')),
+  result_summary TEXT,
+  duration_ms INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_audit_logs_username_created
+  ON mcp_audit_logs(username, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_audit_logs_tool_created
+  ON mcp_audit_logs(tool_name, created_at DESC);
+
+INSERT INTO app_user_permissions (user_id, permission_key)
+SELECT u.id, 'mcp.access'
+FROM app_users u
+WHERE u.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM app_settings WHERE setting_key = 'permissions_backfill_mcp_access_v1')
+ON CONFLICT (user_id, permission_key) DO NOTHING;
+
+INSERT INTO app_settings (setting_key, setting_value)
+VALUES ('permissions_backfill_mcp_access_v1', 'complete')
+ON CONFLICT (setting_key) DO NOTHING;

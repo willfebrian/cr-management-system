@@ -23,6 +23,7 @@ import {
 } from "../users/userManagementService";
 import { UserManagementError } from "../users/userManagementDomain";
 import { recordActivityLog } from "../db/auditRepository.js";
+import { config } from "../config.js";
 
 type UserManagementService = {
   listManagedUsers: typeof listManagedUsers;
@@ -130,7 +131,11 @@ function route(handler: AsyncHandler) {
   };
 }
 
-export function createUserRoutes(service: UserManagementService = defaultService): Router {
+export function createUserRoutes(
+  service: UserManagementService = defaultService,
+  options?: { isOidcEnabled?: () => boolean }
+): Router {
+  const isOidcEnabled = options?.isOidcEnabled ?? (() => (service === defaultService ? config.oidc.enabled : false));
   const router = Router();
   router.use(requireAdmin);
   router.use((req, res, next) => requirePermission(req.method === "GET" ? "users.view" : "users.manage")(req, res, next));
@@ -204,6 +209,10 @@ export function createUserRoutes(service: UserManagementService = defaultService
   }));
 
   router.post("/", route(async (req, res) => {
+    if (isOidcEnabled()) {
+      res.status(403).json({ message: "Users are provisioned automatically via Central OIDC." });
+      return;
+    }
     const role = req.body?.role;
     const isActive = req.body?.isActive;
     if (role !== "ADMIN" && role !== "USER") {
@@ -282,6 +291,10 @@ export function createUserRoutes(service: UserManagementService = defaultService
   }));
 
   router.patch("/:id/password", route(async (req, res) => {
+    if (isOidcEnabled()) {
+      res.status(403).json({ message: "Password reset is managed by Central OIDC." });
+      return;
+    }
     await service.resetManagedUserPassword(
       parseUserId(req),
       String(req.body?.password ?? ""),

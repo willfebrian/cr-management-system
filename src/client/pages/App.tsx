@@ -30,6 +30,7 @@ import {ModuleBadges} from "../components/modules/ModuleBadges";
 import "../styles/modules.css";
 import { MasterDataWorkspace } from "./MasterDataWorkspace";
 import { AuditLogReport } from "./AuditLogReport";
+import { McpAccessPage } from "./McpAccessPage";
 import { CrTransportCreate, appendExistingCrLink, getCreatedCrPreview } from "../components/crTransport/CrTransportCreate";
 import { CrTransportRelease, nextReleaseRefreshToken } from "../components/crTransport/CrTransportRelease";
 import { IssueCrTransportRelease } from "../components/crTransport/IssueCrTransportRelease";
@@ -47,7 +48,7 @@ import type { CrDetail, CrRequest, DashboardData, IssueDetail, IssueRow, SapSyst
 import { AppLoadingScreen, SkeletonDetailLoader, TableDataLoader } from "../components/InteractiveLoaders";
 import type { ProjectDetail as ProjectDetailModel, ProjectStatus } from "../../shared/projectTypes";
 
-type View = "dashboard" | "report" | "cr-transport-create" | "cr-transport-release" | "issue-display" | "issue-create" | "issue-change" | "user-management" | "project-report" | "project-create" | "project-change" | "master-data" | "settings" | "audit-log";
+type View = "dashboard" | "report" | "cr-transport-create" | "cr-transport-release" | "issue-display" | "issue-create" | "issue-change" | "user-management" | "project-report" | "project-create" | "project-change" | "master-data" | "settings" | "audit-log" | "mcp-access";
 const VIEW_META: Record<View, { title: string; description: string }> = {
   dashboard: { title: "Dashboard", description: "Monitor CR and Issue activity across connected source systems." },
   report: { title: "CR Transport", description: "Review SAP change requests ordered from the latest CR number." },
@@ -63,6 +64,7 @@ const VIEW_META: Record<View, { title: string; description: string }> = {
   "master-data": { title: "Master Data Workspace", description: "Manage people roles, emails, and group notifications." },
   settings: { title: "System & Appearance Settings", description: "Maintain SAP target systems, AI instructions, Exchange Mail, Appearance Settings, Font Size, and Status Tag Colors." },
   "audit-log": { title: "Audit Log & Activity Report", description: "Audit trail report recording system and user activities." },
+  "mcp-access": { title: "MCP Access & AI Integration", description: "Manage your personal MCP token, client configuration, and MCP tool audit log." },
 };
 const SYNC_RESULT_VISIBLE_MS = 6000;
 const DASHBOARD_DB_REFRESH_MS = 60000;
@@ -336,7 +338,9 @@ export function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [showLimitedPassword, setShowLimitedPassword] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   useEffect(() => { fetchCurrentUser().then((result) => setAuthUser(result.user)).catch(() => setAuthUser(null)).finally(() => setAuthLoading(false)); }, []);
+  useEffect(() => { fetchAuthMode().then((res) => setOidcEnabled(Boolean(res?.oidcEnabled))).catch(() => setOidcEnabled(false)); }, []);
   useEffect(() => {
     const refresh = () => { void fetchCurrentUser().then((result) => setAuthUser(result.user)).catch(() => setAuthUser(null)); };
     window.addEventListener("permissions-changed", refresh);
@@ -1246,6 +1250,11 @@ export function App() {
             <ShieldCheck size={18} /> Audit Log
           </button>
         </div> : null}
+        {can(authUser, "mcp.access") ? <div className={`sidebar-group ${view === "mcp-access" ? "active" : ""}`}>
+          <button className={view === "mcp-access" ? "active" : ""} onClick={() => { setExpandedSidebarGroup(null); navigateTo("mcp-access"); }}>
+            <KeyRound size={18} /> MCP Access
+          </button>
+        </div> : null}
         {USER_MANAGEMENT_ENABLED && can(authUser, "users.view") ? (
           <button className={view === "user-management" ? "active" : ""} onClick={() => { setExpandedSidebarGroup(null); navigateTo("user-management"); }}>
             <Users size={18} /> User Management
@@ -1363,14 +1372,16 @@ export function App() {
                   Archived Users
                 </button>
               </div>
-              <button
-                type="button"
-                className="primary sync-button"
-                style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#0f766e", border: "none", color: "#ffffff", padding: "8px 18px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "0.875rem" }}
-                onClick={() => window.dispatchEvent(new CustomEvent("trigger-create-user"))}
-              >
-                <Plus size={16} /> <span>Create User</span>
-              </button>
+              {!oidcEnabled ? (
+                <button
+                  type="button"
+                  className="primary sync-button"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#0f766e", border: "none", color: "#ffffff", padding: "8px 18px", borderRadius: "8px", fontWeight: "600", cursor: "pointer", fontSize: "0.875rem" }}
+                  onClick={() => window.dispatchEvent(new CustomEvent("trigger-create-user"))}
+                >
+                  <Plus size={16} /> <span>Create User</span>
+                </button>
+              ) : null}
             </div>
           ) : view === "audit-log" ? (
             <div className="topbar-action-slot" style={{ display: "flex", alignItems: "center" }}>
@@ -3905,6 +3916,8 @@ export function App() {
           <MasterDataWorkspace mode="settings" isAdmin={authUser.role === "ADMIN"} username={authUser.username} permissions={authUser.permissions} />
         ) : view === "audit-log" ? (
           <AuditLogReport />
+        ) : view === "mcp-access" ? (
+          <McpAccessPage authUser={authUser} />
         ) : view === "dashboard" ? (
           <Dashboard
             dashboard={dashboard}

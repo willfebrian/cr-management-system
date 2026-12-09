@@ -54,7 +54,8 @@ test("unknownPermissionIsRejected", () => {
 });
 
 test("regular baseline omits email and ticket actions", () => {
-  assert.equal(REGULAR_USER_PRESET.length, 16);
+  assert.equal(REGULAR_USER_PRESET.length, 17);
+  assert.equal(REGULAR_USER_PRESET.includes("mcp.access"), true);
   for (const key of ["issue.generate_email", "issue.generate_glpi_template", "issue.create_glpi_ticket", "issue.reminder"] as const) {
     assert.equal(REGULAR_USER_PRESET.includes(key), false);
   }

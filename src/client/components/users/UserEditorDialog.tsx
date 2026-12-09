@@ -20,6 +20,7 @@ type Props = {
   mode: UserEditorMode;
   user?: ManagedUser | null;
   roleLocked?: boolean;
+  oidcEnabled?: boolean;
   busy?: boolean;
   error?: string;
   onClose(): void;
@@ -31,6 +32,7 @@ export function UserEditorDialog({
   mode,
   user,
   roleLocked = false,
+  oidcEnabled = false,
   busy = false,
   error = "",
   onClose,
@@ -76,7 +78,13 @@ export function UserEditorDialog({
         <div className="user-editor__fields">
         {mode !== "restore" && <label>
           Username
-          <input value={username} onChange={(event) => setUsername(event.target.value)} required autoFocus />
+          <input
+            value={username}
+            disabled={oidcEnabled && mode === "edit"}
+            onChange={(event) => setUsername(event.target.value)}
+            required
+            autoFocus={!(oidcEnabled && mode === "edit")}
+          />
         </label>}
         {mode !== "edit" && <label>
           Initial password
@@ -93,7 +101,7 @@ export function UserEditorDialog({
           Role
           <select
             value={role}
-            disabled={roleLocked}
+            disabled={roleLocked || (oidcEnabled && mode === "edit")}
             onChange={(event) => {
               const nextRole = event.target.value as UserRole;
               setRole(nextRole);
@@ -106,6 +114,11 @@ export function UserEditorDialog({
             <option value="ADMIN">ADMIN</option>
           </select>
         </label>
+        {oidcEnabled && mode === "edit" && (
+          <p className="user-detail__protection-note" style={{ margin: "4px 0 0", gridColumn: "1 / -1" }}>
+            Username, role, and password are managed by Central OIDC and synced on login. You can manage application permissions here.
+          </p>
+        )}
         {mode !== "edit" && <label className="user-dialog__check">
           <input
             type="checkbox"

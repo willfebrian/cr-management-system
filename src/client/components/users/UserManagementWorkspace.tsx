@@ -460,6 +460,7 @@ export function UserManagementWorkspace({
       mode={editor?.mode ?? "create"}
       user={editor?.user}
       roleLocked={editor?.mode === "edit" && editor.user?.id === currentUser.id}
+      oidcEnabled={oidcEnabled}
       busy={busy}
       error={dialogError}
       onClose={closeDialogs}
