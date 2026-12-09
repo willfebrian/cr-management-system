@@ -16,6 +16,7 @@ export type ActivityLogFilters = {
   activityType?: string;
   q?: string;
   username?: string;
+  scopedUser?: { id: number; username: string };
   fromDate?: string;
   toDate?: string;
   page?: number;
@@ -99,7 +100,10 @@ export async function listActivityLogs(filters: ActivityLogFilters = {}) {
     where.push(`created_at <= ($${params.length}::date + INTERVAL '1 day')`);
   }
 
-  if (filters.username) {
+  if (filters.scopedUser) {
+    params.push(filters.scopedUser.id, filters.scopedUser.username.trim().toUpperCase());
+    where.push(`(user_id = $${params.length - 1} OR upper(trim(username)) = $${params.length})`);
+  } else if (filters.username) {
     params.push(`%${filters.username.toUpperCase()}%`);
     where.push(`upper(username) LIKE $${params.length}`);
   }

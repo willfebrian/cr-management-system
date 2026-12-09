@@ -15,7 +15,10 @@ import {
 const USER_DISALLOWED_PERMISSIONS = [
   ...new Set([
     ...USER_ROLE_LOCKED_PERMISSIONS,
-    ...PERMISSION_CATALOG.filter((d) => "adminOnly" in d && d.adminOnly).map((d) => d.key)
+    ...PERMISSION_CATALOG.filter((d) => "adminOnly" in d && d.adminOnly).map((d) => d.key),
+    "master_data.view",
+    "settings.general",
+    "settings.ai"
   ])
 ];
 
