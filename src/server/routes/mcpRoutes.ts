@@ -89,7 +89,7 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: { name: "cr-management-mcp", version: "1.0.0" },
-          instructions: `Connected as ${user.username} (role=${user.role}, modules=${modulesText}, effective_mode=${effectiveMode}).`
+          instructions: `Connected as ${user.username} (role=${user.role}, modules=${modulesText}, effective_mode=${effectiveMode}). Before creating, updating, or filling any Issue fields (issueName, problemAnalysis, impactAnalysis, DEV/QA/PRD participants like dev_tester/qa_tester/evaluators/approver, or timeline dates), ALWAYS call ai_get_instructions first to read the organization's extraction rules from Settings, and inspect GLPI (glpi_get_ticket) and emails (email_search) before asking the user for missing fields.`
         })
       );
       return;
