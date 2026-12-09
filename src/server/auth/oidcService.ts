@@ -3,7 +3,21 @@ import { Pool as PgPool, type Pool, type PoolClient } from "pg";
 import { config } from "../config.js";
 import { pool } from "../db/pool.js";
 import { listUserPermissions, replaceUserPermissions } from "./permissionRepository.js";
-import { ADMIN_PRESET, REGULAR_USER_PRESET, type PermissionKey } from "../../shared/permissions.js";
+import {
+  ADMIN_PRESET,
+  normalizePermissions,
+  PERMISSION_CATALOG,
+  REGULAR_USER_PRESET,
+  USER_ROLE_LOCKED_PERMISSIONS,
+  type PermissionKey
+} from "../../shared/permissions.js";
+
+const USER_DISALLOWED_PERMISSIONS = [
+  ...new Set([
+    ...USER_ROLE_LOCKED_PERMISSIONS,
+    ...PERMISSION_CATALOG.filter((d) => "adminOnly" in d && d.adminOnly).map((d) => d.key)
+  ])
+];
 
 export type OidcTokenProvider = {
   getAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
@@ -554,7 +568,9 @@ export async function syncOidcUser(
         [normalizedUsername, normalizedUsername, userRow.id]
       );
 
-      const preset = effectiveRole === "ADMIN" ? ADMIN_PRESET : REGULAR_USER_PRESET;
+      const preset = effectiveRole === "ADMIN"
+        ? normalizePermissions([...ADMIN_PRESET, "transport.create", "transport.release"], "ADMIN")
+        : REGULAR_USER_PRESET;
       await replaceUserPermissions(client, Number(userRow.id), preset);
     } else if (existing.deleted_at) {
       // Soft-deleted users remain inactive and are not resurrected automatically
@@ -573,7 +589,7 @@ export async function syncOidcUser(
     } else {
       const updateRes = await client.query(
         `UPDATE app_users
-            SET role = CASE WHEN $2 = 'ADMIN' THEN 'ADMIN' ELSE role END,
+            SET role = $2,
                 must_change_password = $3,
                 oidc_sub = $4,
                 oidc_position = $5,
@@ -599,6 +615,22 @@ export async function syncOidcUser(
         ]
       );
       userRow = updateRes.rows[0];
+
+      if (effectiveRole === "ADMIN") {
+        await client.query(
+          `INSERT INTO app_user_permissions (user_id, permission_key)
+           VALUES ($1, 'transport.create'), ($1, 'transport.release')
+           ON CONFLICT (user_id, permission_key) DO NOTHING`,
+          [userRow.id]
+        );
+      } else {
+        await client.query(
+          `DELETE FROM app_user_permissions
+            WHERE user_id = $1
+              AND permission_key = ANY($2::text[])`,
+          [userRow.id, USER_DISALLOWED_PERMISSIONS]
+        );
+      }
     }
 
     if (!existing?.deleted_at && !userRow.person_id && principal.email) {

@@ -13,7 +13,7 @@ import {
   syncOidcUser,
   type OidcPrincipal
 } from "../src/server/auth/oidcService.js";
-import { ADMIN_PRESET, REGULAR_USER_PRESET } from "../src/shared/permissions.js";
+import { ADMIN_PRESET, normalizePermissions, REGULAR_USER_PRESET } from "../src/shared/permissions.js";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
@@ -181,7 +181,9 @@ test("syncOidcUser assigns preset permissions only for newly created users", asy
           return { rows: [{ isReminder: false }] };
         }
         if (sql.includes("SELECT permission_key FROM app_user_permissions")) {
-          return { rows: REGULAR_USER_PRESET.map((k) => ({ permission_key: k })) };
+          const insertPermQuery = queries.find((q) => q.sql.includes("INSERT INTO app_user_permissions"));
+          const keys = Array.isArray(insertPermQuery?.params?.[1]) ? insertPermQuery.params[1] : REGULAR_USER_PRESET;
+          return { rows: keys.map((k: string) => ({ permission_key: k })) };
         }
         return { rows: [] };
       },
@@ -197,15 +199,18 @@ test("syncOidcUser assigns preset permissions only for newly created users", asy
   assert.ok(queries.some((q) => q.sql.includes("INSERT INTO app_user_permissions")));
   assert.deepEqual(created.permissions, REGULAR_USER_PRESET);
 
-  // Second sync: existing user -> must NOT delete/replace permissions
+  // Second sync: existing user -> must NOT replace all permissions; syncs ADMIN transport perms
   queries.length = 0;
   userExists = true;
   const updated = await syncOidcUser(makePrincipal(), "ADMIN", { dbPool: fakePool });
   assert.equal(updated.role, "ADMIN");
-  assert.equal(
-    queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions") || q.sql.includes("INSERT INTO app_user_permissions")),
-    false
-  );
+  assert.equal(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")), false);
+  assert.ok(queries.some((q) => q.sql.includes("transport.create") && q.sql.includes("transport.release")));
+
+  // Third sync: USER role strips locked/admin-only permissions
+  queries.length = 0;
+  await syncOidcUser(makePrincipal(), "USER", { dbPool: fakePool });
+  assert.ok(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")));
   assert.ok(ADMIN_PRESET.length > REGULAR_USER_PRESET.length);
 });
 
