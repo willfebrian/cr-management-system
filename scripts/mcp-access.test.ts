@@ -53,6 +53,7 @@ test("MCP Double-Lock: read token hides and blocks write tools", async () => {
   assert.ok(readTools.some((t) => t.name === "issue_list"));
   assert.ok(readTools.some((t) => t.name === "email_search"));
   assert.ok(readTools.some((t) => t.name === "glpi_search"));
+  assert.ok(readTools.some((t) => t.name === "ai_get_instructions"));
   assert.ok(readTools.some((t) => t.name === "issue_ai_generate"));
   assert.ok(!readTools.some((t) => t.name === "issue_create"));
   assert.ok(!readTools.some((t) => t.name === "issue_ai_fill"));

@@ -150,18 +150,13 @@ function buildIssueSavePayloadFromDetail(detail: any): IssueSavePayload {
   const qa = detail.qaTimeline || {};
   const prd = detail.prdTimeline || {};
   const timeline: Record<string, string | undefined> = {
-    devTestedDate: dev.dev_tested_date || undefined,
-    devTestedNotes: dev.dev_tested_notes || undefined,
-    devEvaluatedDate: dev.dev_evaluated_date || undefined,
-    devEvaluatedNotes: dev.dev_evaluated_notes || undefined,
-    qaTestedDate: qa.qa_tested_date || undefined,
-    qaTestedNotes: qa.qa_tested_notes || undefined,
-    qaEvaluatedDate: qa.qa_evaluated_date || undefined,
-    qaEvaluatedNotes: qa.qa_evaluated_notes || undefined,
-    prdRequestedDate: prd.prd_requested_date || undefined,
-    prdEvaluatedDate: prd.prd_evaluated_date || undefined,
-    approvalDate: prd.approval_date || undefined,
-    prdNotes: prd.prd_notes || undefined
+    dev_tested_date: dev.dev_tested_date || undefined,
+    dev_evaluated_date: dev.dev_evaluated_date || undefined,
+    qa_tested_date: qa.qa_tested_date || undefined,
+    qa_evaluated_date: qa.qa_evaluated_date || undefined,
+    prd_requested_date: prd.prd_requested_date || undefined,
+    prd_evaluated_date: prd.prd_evaluated_date || undefined,
+    approval_date: prd.approval_date || undefined
   };
 
   const moduleIds = Array.isArray(issue.modules)
@@ -191,6 +186,56 @@ function buildIssueSavePayloadFromDetail(detail: any): IssueSavePayload {
     timeline
   };
 }
+
+const TIMELINE_ALIASES: Record<string, string> = {
+  devTestedDate: "dev_tested_date",
+  devEvaluatedDate: "dev_evaluated_date",
+  qaTestedDate: "qa_tested_date",
+  qaEvaluatedDate: "qa_evaluated_date",
+  prdRequestedDate: "prd_requested_date",
+  prdEvaluatedDate: "prd_evaluated_date",
+  approvalDate: "approval_date"
+};
+
+function normalizeTimelineInput(raw: Record<string, any> | undefined): Record<string, string | undefined> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const out: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const key = TIMELINE_ALIASES[k] || k;
+    out[key] = v === undefined || v === null ? undefined : String(v);
+  }
+  return out;
+}
+
+const PARTICIPANTS_SCHEMA = {
+  type: "object",
+  description: "Participant nicknames/names in Master People (issue_people).",
+  properties: {
+    dev_tester: { type: "string" },
+    dev_evaluator: { type: "string" },
+    qa_transporter: { type: "string" },
+    qa_tester: { type: "string" },
+    qa_evaluator: { type: "string" },
+    prd_requester: { type: "string" },
+    prd_evaluator: { type: "string" },
+    approval: { type: "string", description: "PRD Approver" },
+    executor: { type: "string", description: "PRD Transporter" }
+  }
+};
+
+const TIMELINE_SCHEMA = {
+  type: "object",
+  description: "Timeline dates in YYYY-MM-DD or YYYY-MM-DD HH:MM:SS format.",
+  properties: {
+    dev_tested_date: { type: "string" },
+    dev_evaluated_date: { type: "string" },
+    qa_tested_date: { type: "string" },
+    qa_evaluated_date: { type: "string" },
+    prd_requested_date: { type: "string" },
+    prd_evaluated_date: { type: "string" },
+    approval_date: { type: "string" }
+  }
+};
 
 async function resolveActorInfo(user: AuthUser) {
   let actorName = user.displayName || user.username || "User";
@@ -258,12 +303,25 @@ async function resolveAiContextInput(ctx: McpToolContext, args: Record<string, a
     if (!emailSubject && ticket.title) emailSubject = ticket.title;
     const reqNames = (ticket.requesters || []).map((r) => r.fullName || r.username).filter(Boolean).join(", ") || "-";
     const techNames = (ticket.technicians || []).map((t) => t.fullName || t.username).filter(Boolean).join(", ") || "-";
+    const observerNames = (ticket.observers || []).map((o) => o.fullName || o.username).filter(Boolean).join(", ") || "-";
+    const followupsText = (ticket.followups || [])
+      .map((f) => `[${f.date || "-"}] ${f.author || "User"}: ${f.content || ""}`)
+      .join("\n");
+    const solutionsText = (ticket.solutions || [])
+      .map((s) => `[${s.date || "-"}] ${s.solver || "User"}: ${s.content || ""}`)
+      .join("\n");
     const glpiBlock = [
       `GLPI Ticket #${ticket.ticketNumber}: ${ticket.title || ""}`,
+      `Status: ${ticket.status ?? "-"} | Created: ${ticket.date || "-"} | Solved: ${ticket.solvedate || "-"} | Closed: ${ticket.closedate || "-"}`,
       `Requester: ${reqNames}`,
-      `Assigned: ${techNames}`,
-      `Description:\n${ticket.content || ""}`
-    ].join("\n");
+      `Assigned Technician: ${techNames}`,
+      `Observers: ${observerNames}`,
+      `Description:\n${ticket.content || ""}`,
+      followupsText ? `Followups:\n${followupsText}` : "",
+      solutionsText ? `Solutions:\n${solutionsText}` : ""
+    ]
+      .filter(Boolean)
+      .join("\n");
     emailContext = emailContext ? `${emailContext}\n\n=== GLPI TICKET ===\n${glpiBlock}` : glpiBlock;
   }
 
@@ -418,8 +476,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         crHelpdeskNumbers: { type: "string" },
         glpiTickets: { type: "string" },
         crLinks: { type: "string" },
-        participants: { type: "object" },
-        timeline: { type: "object" }
+        participants: PARTICIPANTS_SCHEMA,
+        timeline: TIMELINE_SCHEMA
       },
       required: ["issueName"]
     },
@@ -452,7 +510,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
           glpiTickets: textOrUndef(args.glpiTickets),
           crLinks: textOrUndef(args.crLinks),
           participants: args.participants,
-          timeline: args.timeline
+          timeline: normalizeTimelineInput(args.timeline)
         },
         ctx.user
       );
@@ -489,8 +547,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         crHelpdeskNumbers: { type: "string" },
         glpiTickets: { type: "string" },
         crLinks: { type: "string" },
-        participants: { type: "object" },
-        timeline: { type: "object" }
+        participants: PARTICIPANTS_SCHEMA,
+        timeline: TIMELINE_SCHEMA
       },
       required: ["issueId"]
     },
@@ -499,6 +557,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       const detail = await getIssueDetail(id);
       if (!detail?.issue) throw new Error(`Issue ${id} not found.`);
       const base = buildIssueSavePayloadFromDetail(detail);
+      const normalizedTimeline = normalizeTimelineInput(args.timeline);
       const merged: IssueSavePayload = {
         ...base,
         id,
@@ -515,7 +574,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         glpiTickets: args.glpiTickets !== undefined ? textOrUndef(args.glpiTickets) : base.glpiTickets,
         crLinks: args.crLinks !== undefined ? textOrUndef(args.crLinks) : base.crLinks,
         participants: args.participants ? { ...(base.participants || {}), ...args.participants } : base.participants,
-        timeline: args.timeline ? { ...(base.timeline || {}), ...args.timeline } : base.timeline
+        timeline: normalizedTimeline ? { ...(base.timeline || {}), ...normalizedTimeline } : base.timeline
       };
       const result = await saveIssue(merged, ctx.user);
       const issueKey = result.issue?.issue_key || `ID ${id}`;
@@ -659,6 +718,37 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
 
   // --- AI GENERATE & AUTO-FILL ---
+  {
+    name: "ai_get_instructions",
+    description: "Read the configured AI prompt instructions from Settings (Email/General, GLPI, Issue Name/CR Description, Problem Analysis, Impact Analysis) so you follow organization formatting rules.",
+    mode: "read",
+    requiredPermissions: ["issue.view"],
+    inputSchema: { type: "object", properties: {} },
+    handler: async () => {
+      const { rows } = await pool.query<{ setting_key: string; setting_value: string }>(
+        `SELECT setting_key, setting_value
+         FROM app_settings
+         WHERE setting_key IN (
+           'ai_instruction_email',
+           'ai_instruction_glpi',
+           'ai_instruction_issue_name',
+           'ai_instruction_problem',
+           'ai_instruction_impact'
+         )`
+      );
+      const map = rows.reduce((acc, r) => {
+        acc[r.setting_key] = r.setting_value || "";
+        return acc;
+      }, {} as Record<string, string>);
+      return {
+        generalEmailInstruction: map.ai_instruction_email || "",
+        glpiInstruction: map.ai_instruction_glpi || "",
+        issueNameInstruction: map.ai_instruction_issue_name || "",
+        problemAnalysisInstruction: map.ai_instruction_problem || "",
+        impactAnalysisInstruction: map.ai_instruction_impact || ""
+      };
+    }
+  },
   {
     name: "issue_ai_generate",
     description: "Generate structured Issue analysis (issueName, requestDescription, problemAnalysis, impactAnalysis, participants, timeline) from emailContext, emailQuery, or glpiTicketId without saving.",
