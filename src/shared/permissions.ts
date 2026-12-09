@@ -44,6 +44,7 @@ export const PERMISSION_CATALOG = [
   { key: "settings.templates", label: "Manage Templates", group: "Settings" },
   { key: "settings.appearance", label: "Manage Personal Appearance", group: "Settings" },
   { key: "audit.view", label: "View Audit Log", group: "Audit" },
+  { key: "mcp.access", label: "MCP Access", group: "MCP Access" },
   { key: "users.view", label: "View Users", group: "User Management", adminOnly: true },
   { key: "users.manage", label: "Manage Users & Permissions", group: "User Management", adminOnly: true, requires: ["users.view"] }
 ] as const satisfies readonly PermissionDefinition[];
@@ -76,7 +77,7 @@ export const REGULAR_USER_PRESET: PermissionKey[] = normalizePermissions([
   "issue.view", "issue.export", "issue.create", "issue.edit",
   "issue.helpdesk_references", "issue.generate_cr_transport_form", "issue.generate_cr_user_form",
   "project.view", "project.create", "project.edit", "project.documents",
-  "settings.appearance", "audit.view"
+  "settings.appearance", "audit.view", "mcp.access"
 ], "USER");
 
 export const USER_ROLE_LOCKED_PERMISSIONS: readonly PermissionKey[] = [

@@ -12,6 +12,7 @@ import { adminRoutes } from "./routes/adminRoutes.js";
 import { outlookRoutes } from "./routes/outlookRoutes.js";
 import { aiRoutes } from "./routes/aiRoutes.js";
 import { auditRoutes } from "./routes/auditRoutes.js";
+import { mcpRoutes } from "./routes/mcpRoutes.js";
 import { PermissionDeniedError } from "./issues/issueReferenceAuthorization.js";
 import { ProjectRepositoryError } from "./db/projectRepository.js";
 import { transportRequestRoutes } from "./routes/transportRequestRoutes.js";
@@ -29,7 +30,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   res.header("Access-Control-Allow-Origin", origin || config.clientOrigin);
-  res.header("Access-Control-Allow-Headers", "Content-Type, Cookie");
+  res.header("Access-Control-Allow-Headers", "Content-Type, Cookie, Authorization, X-Client-App");
   res.header("Access-Control-Allow-Credentials", "true");
   res.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   next();
@@ -42,6 +43,7 @@ app.get("/api/health/database", async (_req, res) => {
   res.status(result.ok ? 200 : 503).json(result);
 });
 app.use("/api/auth", authRoutes);
+app.use("/api/mcp", mcpRoutes);
 app.use("/api/users", requireAuth, userRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/admin", requireAuth, adminRoutes);

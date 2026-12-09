@@ -21,6 +21,7 @@ export const VIEW_GRANTS: Record<string, PermissionKey[]> = {
   "master-data": ["master_data.view"],
   settings: ["settings.appearance", "settings.general", "settings.ai", "settings.templates", "settings.target_systems"],
   "audit-log": ["audit.view"],
+  "mcp-access": ["mcp.access"],
   "user-management": ["users.view"]
 };
 

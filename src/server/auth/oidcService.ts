@@ -864,6 +864,14 @@ export function createOidcTokenProvider(sessionToken: string | undefined): OidcT
   };
 }
 
+export function createOidcTokenProviderForSub(oidcSub: string | null | undefined): OidcTokenProvider | undefined {
+  const cleanSub = String(oidcSub || "").trim();
+  if (!cleanSub) return undefined;
+  return {
+    getAccessToken: (forceRefresh = false) => resolveUserMcpToken(cleanSub, "email", { forceRefresh })
+  };
+}
+
 export async function changeOidcPassword(
   username: string,
   currentPassword: string,
