@@ -137,7 +137,7 @@ crRoutes.get("/cr-modules", requirePermission("transport.view"), async (req, res
     const allModules = await listModules({ group: "SAP" });
     const scope = resolveUserCrModuleScope(req);
     const rows = scope ? allModules.filter((m) => scope.includes(String(m.code).trim().toUpperCase())) : allModules;
-    res.json({ rows });
+    res.json({ rows, scoped: Boolean(scope) });
   } catch (error) { next(error); }
 });
 

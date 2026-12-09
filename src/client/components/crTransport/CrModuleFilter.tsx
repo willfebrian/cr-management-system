@@ -4,12 +4,18 @@ import type { ModuleSummary } from "../../../shared/moduleTypes";
 
 export function CrModuleFilter({ value, onChange }: { value?: string; onChange: (value: string) => void }) {
   const [modules, setModules] = useState<ModuleSummary[]>([]);
+  const [scoped, setScoped] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setError("");
-    fetchCrModuleOptions().then(result => { if (active) setModules(result.rows); })
+    fetchCrModuleOptions().then(result => {
+      if (active) {
+        setModules(result.rows);
+        setScoped(Boolean(result.scoped));
+      }
+    })
       .catch(error => { if (active) setError(error instanceof Error ? error.message : String(error)); });
     return () => { active = false; };
   }, [attempt]);
@@ -17,7 +23,7 @@ export function CrModuleFilter({ value, onChange }: { value?: string; onChange: 
     <label className="cr-workspace-filter">Module
       <select aria-label="Filter CR module" value={value || "all"} onChange={event => onChange(event.target.value)}>
         <option value="all">All Modules</option>
-        <option value="unclassified">Unclassified</option>
+        {scoped ? null : <option value="unclassified">Unclassified</option>}
         {modules.map(module => <option key={module.id} value={module.code}>{module.code} — {module.name}{module.isActive ? "" : " (Inactive)"}</option>)}
       </select>
     </label>

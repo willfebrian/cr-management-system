@@ -1046,7 +1046,6 @@ export async function searchIssueCrLinks(q = "") {
     FROM cr_requests
     WHERE parent_request IS NULL
       AND sap_system_code = 'DEV'
-      AND upper(owner) = 'TRSTDEV'
       AND ($1 = '%%' OR upper(trkorr) LIKE $1 OR upper(coalesce(description, '')) LIKE $1)
     ORDER BY changed_date DESC NULLS LAST, changed_time DESC NULLS LAST, trkorr
     LIMIT 20

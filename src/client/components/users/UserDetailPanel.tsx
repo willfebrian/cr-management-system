@@ -7,6 +7,7 @@ type Props = {
   currentUserId: number;
   activeAdminCount: number;
   canManage?: boolean;
+  oidcEnabled?: boolean;
   onEdit(): void;
   onStatusChange(): void;
   onResetPassword(): void;
@@ -156,6 +157,7 @@ export function UserDetailPanel({
   currentUserId,
   activeAdminCount,
   canManage = true,
+  oidcEnabled = false,
   onEdit,
   onStatusChange,
   onResetPassword,
@@ -289,8 +291,8 @@ export function UserDetailPanel({
           <button
             type="button"
             className="button"
-            disabled={isSelf}
-            title={isSelf ? "Use Change Password to update your own credentials" : ""}
+            disabled={isSelf || oidcEnabled}
+            title={oidcEnabled ? "Password dikelola di Central OIDC" : isSelf ? "Use Change Password to update your own credentials" : ""}
             onClick={onResetPassword}
           >
             Reset Password

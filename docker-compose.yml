@@ -8,6 +8,7 @@ x-app-common: &app-common
     NODE_ENV: production
     HOST: 0.0.0.0
     PORT: 3001
+    APP_PORT: 3001
     # PostgreSQL currently runs on the Docker host.
     PGHOST: host.docker.internal
   extra_hosts:

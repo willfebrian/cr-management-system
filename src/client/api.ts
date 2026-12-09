@@ -736,7 +736,7 @@ export async function downloadUserCrTemplate(issueId: number) {
   window.URL.revokeObjectURL(url);
 }
 
-export async function fetchCrModuleOptions(): Promise<{ rows: import("../shared/moduleTypes").ModuleSummary[] }> {
+export async function fetchCrModuleOptions(): Promise<{ rows: import("../shared/moduleTypes").ModuleSummary[]; scoped?: boolean }> {
   return fetchJson("/api/cr-modules");
 }
 

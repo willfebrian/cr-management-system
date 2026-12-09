@@ -13,6 +13,7 @@ import type {
   UserAuditEntry
 } from "../../../shared/userManagementTypes";
 import * as defaultApi from "../../api/userManagementApi";
+import { fetchAuthMode } from "../../api";
 import { PERMISSION_CATALOG, type PermissionKey } from "../../../shared/permissions";
 import { ManagedUserApiError } from "../../api/userManagementApi";
 import { TableDataLoader } from "../InteractiveLoaders";
@@ -263,6 +264,15 @@ export function UserManagementWorkspace({
     return () => { active = false; };
   }, [api, personDialog?.user.id, personDialog?.query, personDialog?.operation, personDialog?.phase]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    fetchAuthMode().then((res) => { if (active) setOidcEnabled(Boolean(res?.oidcEnabled)); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+
   function closeDialogs() {
     setEditor(null);
     setAction(null);
@@ -433,6 +443,7 @@ export function UserManagementWorkspace({
         currentUserId={currentUser.id}
         activeAdminCount={activeAdminCount}
         canManage={canManage}
+        oidcEnabled={oidcEnabled}
         onEdit={() => setEditor({ mode: "edit", user: selectedUser })}
         onStatusChange={() => setAction({ kind: "status", user: selectedUser })}
         onResetPassword={() => setAction({ kind: "reset", user: selectedUser })}

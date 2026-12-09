@@ -573,7 +573,7 @@ export async function syncOidcUser(
     } else {
       const updateRes = await client.query(
         `UPDATE app_users
-            SET role = $2,
+            SET role = CASE WHEN $2 = 'ADMIN' THEN 'ADMIN' ELSE role END,
                 must_change_password = $3,
                 oidc_sub = $4,
                 oidc_position = $5,
