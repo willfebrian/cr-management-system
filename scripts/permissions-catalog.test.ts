@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   ADMIN_PRESET,
   REGULAR_USER_PRESET,
+  SPV_ABAP_PERMISSIONS,
+  USER_ROLE_LOCKED_PERMISSIONS,
   hasPermission,
   normalizePermissions
 } from "../src/shared/permissions";
@@ -45,8 +47,21 @@ test("transportActionsAreIndependent", () => {
 
 test("userCannotHoldManagementGrant", () => {
   assert.throws(() => normalizePermissions(["users.manage"], "USER"));
-  assert.throws(() => normalizePermissions(["issue.cr_references"], "USER"));
-  assert.throws(() => normalizePermissions(["issue.glpi_references"], "USER"));
+  assert.throws(() => normalizePermissions(["users.view"], "USER"));
+  assert.throws(() => normalizePermissions(["master_data.modules"], "USER"));
+});
+
+test("nonAdminCanHoldReferenceAndSpvGrants", () => {
+  assert.deepEqual(normalizePermissions(["issue.cr_references"], "USER"), ["issue.view", "issue.cr_references"]);
+  assert.deepEqual(normalizePermissions(["issue.glpi_references"], "USER"), ["issue.view", "issue.glpi_references"]);
+  assert.deepEqual(SPV_ABAP_PERMISSIONS, [
+    "transport.create",
+    "transport.release",
+    "issue.cr_references",
+    "issue.glpi_references"
+  ]);
+  assert.equal(USER_ROLE_LOCKED_PERMISSIONS.includes("transport.create"), false);
+  assert.equal(USER_ROLE_LOCKED_PERMISSIONS.includes("transport.release"), false);
 });
 
 test("unknownPermissionIsRejected", () => {

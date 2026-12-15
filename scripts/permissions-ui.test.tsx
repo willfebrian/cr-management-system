@@ -5,6 +5,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { can, canOpenView, firstAccessibleView } from "../src/client/permissions";
 import { UserPermissionsPanel, togglePermission } from "../src/client/components/users/UserPermissionsPanel";
+import { USER_ROLE_LOCKED_PERMISSIONS } from "../src/shared/permissions";
 import type { AuthUser } from "../src/client/api";
 
 function user(role: "ADMIN" | "USER", permissions: AuthUser["permissions"]): AuthUser {
@@ -21,8 +22,11 @@ test("navigation honors explicit grants, including independent transport actions
   assert.equal(firstAccessibleView(user("USER", [])), null);
 });
 
-test("regular users cannot use admin-only Issue reference grant even if malformed account data contains it", () => {
-  assert.equal(can(user("USER", ["issue.cr_references"]), "issue.cr_references"), false);
+test("regular users cannot use admin-only grants while explicit Issue reference grants work for USER", () => {
+  assert.equal(can(user("USER", ["users.manage"]), "users.manage"), false);
+  assert.equal(can(user("USER", ["master_data.modules"]), "master_data.modules"), false);
+  assert.equal(can(user("USER", ["issue.cr_references"]), "issue.cr_references"), true);
+  assert.equal(can(user("USER", ["issue.glpi_references"]), "issue.glpi_references"), true);
   assert.equal(can(user("ADMIN", ["issue.cr_references"]), "issue.cr_references"), true);
   assert.equal(can(user("USER", ["issue.helpdesk_references"]), "issue.helpdesk_references"), true);
 });
@@ -43,12 +47,23 @@ test("permission editor renders independent Issue and transport checkboxes", () 
   assert.match(html, /checked=""/);
 });
 
-test("checkboxes keep grants independent and disable ADMIN-only references for USER", () => {
-  const html = renderToStaticMarkup(<UserPermissionsPanel role="USER" value={["transport.create", "issue.helpdesk_references"]} onChange={() => {}} />);
+test("checkboxes keep grants independent, disable ADMIN-only grants for USER, and allow CR/reference grants", () => {
+  const html = renderToStaticMarkup(
+    <UserPermissionsPanel
+      role="USER"
+      value={["transport.create", "issue.helpdesk_references"]}
+      disabledPermissions={USER_ROLE_LOCKED_PERMISSIONS}
+      onChange={() => {}}
+    />
+  );
   const checkedKeys = [...html.matchAll(/<input[^>]*data-permission="([^"]+)"[^>]*checked=""/g)].map((match) => match[1]);
   assert.deepEqual(checkedKeys, ["transport.create", "issue.helpdesk_references"]);
-  assert.match(html, /data-permission="issue\.cr_references"[^>]*disabled=""/);
-  assert.match(html, /data-permission="issue\.glpi_references"[^>]*disabled=""/);
+  assert.match(html, /data-permission="users\.view"[^>]*disabled=""/);
+  assert.match(html, /data-permission="users\.manage"[^>]*disabled=""/);
+  assert.match(html, /data-permission="master_data\.modules"[^>]*disabled=""/);
+  for (const key of ["issue\\.cr_references", "issue\\.glpi_references", "transport\\.create", "transport\\.release"]) {
+    assert.doesNotMatch(html, new RegExp(`data-permission="${key}"[^>]*disabled=""`));
+  }
 });
 
 test("Issue references, Create-and-link, output actions, 403 refresh and empty-access landing follow permissions", () => {

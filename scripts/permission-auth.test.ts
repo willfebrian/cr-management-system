@@ -47,9 +47,25 @@ test("permission guard rejects unauthenticated request", () => {
 });
 
 test("admin-only permission rejects stale grant on a USER", () => {
-  let status = 0;
-  requirePermission("issue.cr_references")({ authUser: { ...row, permissions: ["issue.cr_references"] } } as never, {
-    status(code: number) { status = code; return this; }, json() { return this; }
-  } as never, () => { throw new Error("unexpected next"); });
-  assert.equal(status, 403);
+  for (const key of ["users.manage", "master_data.modules"] as const) {
+    let status = 0;
+    requirePermission(key)({ authUser: { ...row, permissions: [key] } } as never, {
+      status(code: number) { status = code; return this; }, json() { return this; }
+    } as never, () => { throw new Error("unexpected next"); });
+    assert.equal(status, 403);
+  }
+});
+
+test("issue reference grants allow granted USER and reject ungranted USER", () => {
+  for (const key of ["issue.cr_references", "issue.glpi_references"] as const) {
+    let allowed = false;
+    requirePermission(key)({ authUser: { ...row, permissions: [key] } } as never, {} as never, () => { allowed = true; });
+    assert.equal(allowed, true);
+
+    let deniedStatus = 0;
+    requirePermission(key)({ authUser: { ...row, permissions: ["issue.view"] } } as never, {
+      status(code: number) { deniedStatus = code; return this; }, json() { return this; }
+    } as never, () => { throw new Error("unexpected next"); });
+    assert.equal(deniedStatus, 403);
+  }
 });

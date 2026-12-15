@@ -26,9 +26,13 @@ test("unchanged and omitted fields do not need grants", () => {
   assert.doesNotThrow(() => assertIssueReferenceChangesAllowed({ crLinks: "devk900001", glpiTickets: "#123", crHelpdeskNumbers: "hd-1" }, stored, user));
 });
 
-test("regular users cannot change SAP or GLPI references even if granted", () => {
-  assert.throws(() => assertIssueReferenceChangesAllowed({ crLinks: "DEVK900002" }, stored, { ...user, permissions: ["issue.cr_references"] }), PermissionDeniedError);
-  assert.throws(() => assertIssueReferenceChangesAllowed({ glpiTickets: "456" }, stored, { ...user, permissions: ["issue.glpi_references"] }), PermissionDeniedError);
+test("regular users can change SAP, GLPI, and Helpdesk references only when explicitly granted", () => {
+  assert.throws(() => assertIssueReferenceChangesAllowed({ crLinks: "DEVK900002" }, stored, { ...user, permissions: ["issue.view"] }), PermissionDeniedError);
+  assert.throws(() => assertIssueReferenceChangesAllowed({ glpiTickets: "456" }, stored, { ...user, permissions: ["issue.view"] }), PermissionDeniedError);
+  assert.throws(() => assertIssueReferenceChangesAllowed({ crLinks: "DEVK900002" }, stored, { ...user, permissions: ["issue.glpi_references"] }), PermissionDeniedError);
+  assert.throws(() => assertIssueReferenceChangesAllowed({ glpiTickets: "456" }, stored, { ...user, permissions: ["issue.cr_references"] }), PermissionDeniedError);
+  assert.doesNotThrow(() => assertIssueReferenceChangesAllowed({ crLinks: "DEVK900002" }, stored, { ...user, permissions: ["issue.cr_references"] }));
+  assert.doesNotThrow(() => assertIssueReferenceChangesAllowed({ glpiTickets: "456" }, stored, { ...user, permissions: ["issue.glpi_references"] }));
   assert.doesNotThrow(() => assertIssueReferenceChangesAllowed({ crHelpdeskNumbers: "HD-2" }, stored, { ...user, permissions: ["issue.helpdesk_references"] }));
 });
 

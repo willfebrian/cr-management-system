@@ -5,15 +5,17 @@ import {
   authenticateOidc,
   changeOidcPassword,
   createOidcTokenProvider,
+  findSpvSapAbapPosition,
   getValidOidcAccessToken,
   isAuthorizedAbapUser,
+  isSpvSapAbapPrincipal,
   logoutOidc,
   OidcPasswordChangeError,
   OidcUnavailableError,
   syncOidcUser,
   type OidcPrincipal
 } from "../src/server/auth/oidcService.js";
-import { ADMIN_PRESET, normalizePermissions, REGULAR_USER_PRESET } from "../src/shared/permissions.js";
+import { ADMIN_PRESET, normalizePermissions, REGULAR_USER_PRESET, SPV_ABAP_PERMISSIONS } from "../src/shared/permissions.js";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
@@ -55,8 +57,21 @@ test("isAuthorizedAbapUser maps TRSTDEV/SUPERADMIN, SUPER ADMIN, SPV SAP ABAP, A
   );
   assert.deepEqual(
     isAuthorizedAbapUser(makePrincipal({ username: "BOB", positions: [{ name: "SPV SAP ABAP" }] })),
+    { allowed: true, role: "USER", position: "SPV SAP ABAP" }
+  );
+  assert.deepEqual(
+    isAuthorizedAbapUser(makePrincipal({ username: "BOB_SA", positions: [{ name: "SPV SAP ABAP" }], roles: ["superadmin"] })),
     { allowed: true, role: "ADMIN", position: "SPV SAP ABAP" }
   );
+  assert.deepEqual(
+    isAuthorizedAbapUser(makePrincipal({ username: "MM_LEAD", positions: [{ name: "SPV SAP MM" }] })),
+    { allowed: true, role: "USER", position: "SPV SAP MM" }
+  );
+  assert.equal(isSpvSapAbapPrincipal(makePrincipal({ positions: [{ name: "SPV SAP ABAP" }] })), true);
+  assert.equal(findSpvSapAbapPosition(makePrincipal({ oidcPosition: "SPV SAP MM", positions: [{ name: "SPV SAP MM" }, { name: "SPV SAP ABAP" }] })), "SPV SAP ABAP");
+  assert.equal(isSpvSapAbapPrincipal(makePrincipal({ positions: [{ name: "SPV SAP MM" }] })), false);
+  assert.equal(isSpvSapAbapPrincipal(makePrincipal({ positions: [{ name: "STAFF SAP ABAP" }] })), false);
+  assert.equal(isSpvSapAbapPrincipal(makePrincipal({ positions: [{ name: "SPV NON SAP" }] })), false);
   assert.deepEqual(
     isAuthorizedAbapUser(makePrincipal({ username: "CHARLIE", positions: [{ name: "STAFF SAP ABAP" }] })),
     { allowed: true, role: "USER", position: "STAFF SAP ABAP" }
@@ -199,19 +214,208 @@ test("syncOidcUser assigns preset permissions only for newly created users", asy
   assert.ok(queries.some((q) => q.sql.includes("INSERT INTO app_user_permissions")));
   assert.deepEqual(created.permissions, REGULAR_USER_PRESET);
 
-  // Second sync: existing user -> must NOT replace all permissions; syncs ADMIN transport perms
+  // Second sync: existing user -> must NOT replace all permissions; syncs ADMIN transport & reference perms
   queries.length = 0;
   userExists = true;
   const updated = await syncOidcUser(makePrincipal(), "ADMIN", { dbPool: fakePool });
   assert.equal(updated.role, "ADMIN");
   assert.equal(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")), false);
-  assert.ok(queries.some((q) => q.sql.includes("transport.create") && q.sql.includes("transport.release")));
+  assert.ok(queries.some((q) =>
+    q.sql.includes("transport.create") &&
+    q.sql.includes("transport.release") &&
+    q.sql.includes("issue.cr_references") &&
+    q.sql.includes("issue.glpi_references")
+  ));
 
   // Third sync: USER role strips locked/admin-only permissions
   queries.length = 0;
   await syncOidcUser(makePrincipal(), "USER", { dbPool: fakePool });
   assert.ok(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")));
   assert.ok(ADMIN_PRESET.length > REGULAR_USER_PRESET.length);
+});
+
+function makeStatefulSyncPool(initial?: {
+  username: string;
+  role: "ADMIN" | "USER";
+  oidc_position: string | null;
+  permissions: string[];
+}) {
+  const queries: Array<{ sql: string; params: unknown[] }> = [];
+  let row: Record<string, any> | null = initial
+    ? {
+        id: 55,
+        username: initial.username,
+        role: initial.role,
+        is_active: true,
+        deleted_at: null,
+        must_change_password: false,
+        last_login_at: null,
+        display_name: initial.username,
+        oidc_position: initial.oidc_position,
+        email: `${initial.username.toLowerCase()}@example.com`,
+        department: "IT",
+        auth_source: "oidc",
+        oidc_modules: [],
+        person_id: 99
+      }
+    : null;
+  const perms = new Set<string>(initial?.permissions ?? []);
+
+  const dbPool = {
+    connect: async () => ({
+      query: async (sql: string, params: unknown[] = []) => {
+        queries.push({ sql, params });
+        if (sql.includes("SELECT id, username, role, is_active, deleted_at")) {
+          return { rows: row ? [row] : [] };
+        }
+        if (sql.includes("INSERT INTO app_users")) {
+          row = {
+            id: 55,
+            username: params[0],
+            role: params[1],
+            is_active: true,
+            deleted_at: null,
+            must_change_password: params[2],
+            last_login_at: null,
+            display_name: params[5],
+            oidc_position: params[4],
+            email: params[6],
+            department: params[7],
+            auth_source: "oidc",
+            oidc_modules: [],
+            person_id: 99
+          };
+          return { rows: [row] };
+        }
+        if (sql.includes("UPDATE app_users") && sql.includes("SET role =")) {
+          row = {
+            ...row,
+            role: params[1],
+            must_change_password: params[2],
+            oidc_position: params[4],
+            display_name: params[5],
+            email: params[6],
+            department: params[7]
+          };
+          return { rows: [row] };
+        }
+        if (sql.includes("DELETE FROM app_user_permissions")) {
+          if (sql.includes("permission_key = ANY")) {
+            for (const key of params[1] as string[]) perms.delete(key);
+          } else {
+            perms.clear();
+          }
+          return { rows: [] };
+        }
+        if (sql.includes("INSERT INTO app_user_permissions")) {
+          if (sql.includes("unnest($2::text[])")) {
+            for (const key of params[1] as string[]) perms.add(key);
+          } else {
+            for (const match of sql.matchAll(/'([a-z0-9_.]+)'/g)) {
+              perms.add(match[1]);
+            }
+          }
+          return { rows: [] };
+        }
+        if (sql.includes("isReminder")) {
+          return { rows: [{ isReminder: false }] };
+        }
+        if (sql.includes("SELECT permission_key FROM app_user_permissions")) {
+          return { rows: [...perms].map((permission_key) => ({ permission_key })) };
+        }
+        return { rows: [] };
+      },
+      release: () => {}
+    })
+  } as any;
+
+  return { dbPool, queries, perms };
+}
+
+test("syncOidcUser grants SPV SAP ABAP permissions to USER, handles demotion, and preserves ADMIN grants", async () => {
+  // (a) New SPV SAP ABAP user gets USER role + REGULAR_USER_PRESET + SPV_ABAP_PERMISSIONS
+  const newSpv = makeStatefulSyncPool();
+  const createdSpv = await syncOidcUser(
+    makePrincipal({ username: "TRST-FIQIH", positions: [{ name: "SPV SAP MM" }, { name: "SPV SAP ABAP" }], oidcPosition: "SPV SAP MM" }),
+    "USER",
+    { dbPool: newSpv.dbPool }
+  );
+  assert.equal(createdSpv.role, "USER");
+  assert.equal(createdSpv.oidcPosition, "SPV SAP ABAP");
+  assert.deepEqual(
+    createdSpv.permissions,
+    normalizePermissions([...REGULAR_USER_PRESET, ...SPV_ABAP_PERMISSIONS], "USER")
+  );
+  assert.equal(createdSpv.permissions.includes("users.manage"), false);
+
+  // (b) Existing ADMIN (previously mapped for SPV SAP ABAP) transitions to USER, loses admin-only grants, and keeps/gains SPV grants
+  const existingAdminSpv = makeStatefulSyncPool({
+    username: "TRST-WILLIAM",
+    role: "ADMIN",
+    oidc_position: "SPV SAP ABAP",
+    permissions: [...REGULAR_USER_PRESET, "users.view", "users.manage", "master_data.modules", "transport.sync", "settings.general"]
+  });
+  const demotedToSpvUser = await syncOidcUser(
+    makePrincipal({ username: "TRST-WILLIAM", positions: [{ name: "STAFF SAP MM" }, { name: "SPV SAP ABAP" }], oidcPosition: "STAFF SAP MM" }),
+    "USER",
+    { dbPool: existingAdminSpv.dbPool }
+  );
+  assert.equal(demotedToSpvUser.role, "USER");
+  assert.equal(demotedToSpvUser.oidcPosition, "SPV SAP ABAP");
+  for (const key of SPV_ABAP_PERMISSIONS) {
+    assert.equal(demotedToSpvUser.permissions.includes(key), true, `expected ${key} for SPV SAP ABAP`);
+  }
+  for (const stripped of ["users.view", "users.manage", "master_data.modules", "transport.sync", "settings.general"]) {
+    assert.equal(demotedToSpvUser.permissions.includes(stripped as any), false, `expected ${stripped} stripped`);
+  }
+
+  // (c) Existing SPV SAP ABAP demoted to STAFF SAP ABAP revokes SPV_ABAP_PERMISSIONS while retaining issue.view
+  const demotedFromSpv = await syncOidcUser(
+    makePrincipal({ username: "TRST-WILLIAM", positions: [{ name: "STAFF SAP ABAP" }], oidcPosition: "STAFF SAP ABAP" }),
+    "USER",
+    { dbPool: existingAdminSpv.dbPool }
+  );
+  assert.equal(demotedFromSpv.role, "USER");
+  assert.equal(demotedFromSpv.oidcPosition, "STAFF SAP ABAP");
+  assert.equal(demotedFromSpv.permissions.includes("issue.view"), true);
+  for (const key of SPV_ABAP_PERMISSIONS) {
+    assert.equal(demotedFromSpv.permissions.includes(key), false, `expected ${key} revoked on demotion`);
+  }
+
+  // (d) Regular STAFF SAP ABAP user does NOT auto-receive SPV_ABAP_PERMISSIONS, while manual non-locked grants remain
+  const regularStaff = makeStatefulSyncPool({
+    username: "TRST-BUDI",
+    role: "USER",
+    oidc_position: "STAFF SAP ABAP",
+    permissions: [...REGULAR_USER_PRESET, "issue.cr_references", "users.manage"]
+  });
+  const syncedStaff = await syncOidcUser(
+    makePrincipal({ username: "TRST-BUDI", positions: [{ name: "STAFF SAP ABAP" }], oidcPosition: "STAFF SAP ABAP" }),
+    "USER",
+    { dbPool: regularStaff.dbPool }
+  );
+  assert.equal(syncedStaff.permissions.includes("users.manage"), false);
+  assert.equal(syncedStaff.permissions.includes("transport.create"), false);
+  assert.equal(syncedStaff.permissions.includes("transport.release"), false);
+  assert.equal(syncedStaff.permissions.includes("issue.glpi_references"), false);
+  assert.equal(syncedStaff.permissions.includes("issue.cr_references"), true);
+
+  // (e) Existing ADMIN (TRSTDEV) keeps ADMIN role and ensures transport + reference grants
+  const existingDevAdmin = makeStatefulSyncPool({
+    username: "TRSTDEV",
+    role: "ADMIN",
+    oidc_position: "SPV SAP ABAP",
+    permissions: ["users.view", "users.manage"]
+  });
+  const syncedAdmin = await syncOidcUser(
+    makePrincipal({ username: "TRSTDEV", positions: [{ name: "SPV SAP ABAP" }], oidcPosition: "SPV SAP ABAP" }),
+    "ADMIN",
+    { dbPool: existingDevAdmin.dbPool }
+  );
+  assert.equal(syncedAdmin.role, "ADMIN");
+  for (const key of ["users.manage", "issue.view", "transport.create", "transport.release", "issue.cr_references", "issue.glpi_references"] as const) {
+    assert.equal(syncedAdmin.permissions.includes(key), true, `expected ${key} for ADMIN`);
+  }
 });
 
 test("syncOidcUser auto-links app_users.person_id by email when unlinked and skips when already linked", async () => {

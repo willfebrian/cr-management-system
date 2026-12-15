@@ -19,8 +19,8 @@ export const PERMISSION_CATALOG = [
   { key: "issue.export", label: "Export Issues", group: "Issue", requires: ["issue.view"] },
   { key: "issue.create", label: "Create Issue", group: "Issue", requires: ["issue.view"] },
   { key: "issue.edit", label: "Edit Issue", group: "Issue", requires: ["issue.view"] },
-  { key: "issue.cr_references", label: "Manage CR SAP References", group: "Issue", adminOnly: true, requires: ["issue.view"] },
-  { key: "issue.glpi_references", label: "Manage GLPI References", group: "Issue", adminOnly: true, requires: ["issue.view"] },
+  { key: "issue.cr_references", label: "Manage CR SAP References", group: "Issue", requires: ["issue.view"] },
+  { key: "issue.glpi_references", label: "Manage GLPI References", group: "Issue", requires: ["issue.view"] },
   { key: "issue.helpdesk_references", label: "Manage CR Helpdesk Numbers", group: "Issue", requires: ["issue.view"] },
   { key: "issue.cancel_delete", label: "Cancel/Delete Issue", group: "Issue", requires: ["issue.view"] },
   { key: "issue.generate_email", label: "Generate Confirmation Email", group: "Issue", requires: ["issue.view"] },
@@ -81,9 +81,16 @@ export const REGULAR_USER_PRESET: PermissionKey[] = normalizePermissions([
 ], "USER");
 
 export const USER_ROLE_LOCKED_PERMISSIONS: readonly PermissionKey[] = [
-  "transport.create", "transport.release", "transport.sync",
+  "transport.sync",
   "master_data.people", "master_data.group_emails", "master_data.modules",
   "settings.target_systems", "settings.templates"
+];
+
+export const SPV_ABAP_PERMISSIONS: readonly PermissionKey[] = [
+  "transport.create",
+  "transport.release",
+  "issue.cr_references",
+  "issue.glpi_references"
 ];
 
 export const ADMIN_PRESET: PermissionKey[] = normalizePermissions(

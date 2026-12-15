@@ -8,6 +8,7 @@ import {
   normalizePermissions,
   PERMISSION_CATALOG,
   REGULAR_USER_PRESET,
+  SPV_ABAP_PERMISSIONS,
   USER_ROLE_LOCKED_PERMISSIONS,
   type PermissionKey
 } from "../../shared/permissions.js";
@@ -409,6 +410,24 @@ export async function authenticateOidc(
   };
 }
 
+export function findSpvSapAbapPosition(
+  principal: Pick<OidcPrincipal, "positions" | "oidcPosition">
+): string {
+  const positions = principal.positions?.length
+    ? principal.positions
+    : principal.oidcPosition
+      ? [{ name: principal.oidcPosition }]
+      : [];
+  const match = positions.find((p) => p.name.toUpperCase().includes("SPV SAP ABAP"));
+  return match?.name || "";
+}
+
+export function isSpvSapAbapPrincipal(
+  principal: Pick<OidcPrincipal, "positions" | "oidcPosition">
+): boolean {
+  return Boolean(findSpvSapAbapPosition(principal));
+}
+
 export function isAuthorizedAbapUser(
   principal: Pick<OidcPrincipal, "username" | "positions" | "roles" | "oidcPosition">
 ): { allowed: boolean; role: "ADMIN" | "USER"; position: string } {
@@ -441,13 +460,6 @@ export function isAuthorizedAbapUser(
     }
   }
 
-  for (const pos of positions) {
-    const upper = pos.name.toUpperCase();
-    if (upper.includes("SPV SAP ABAP")) {
-      return { allowed: true, role: "ADMIN", position: pos.name };
-    }
-  }
-
   const hasNonSapPos = positions.some((p) => isNonSap(p.name));
   if (!hasNonSapPos && rolesLower.some((r) => r === "superadmin" || r === "super_admin")) {
     return {
@@ -455,6 +467,11 @@ export function isAuthorizedAbapUser(
       role: "ADMIN",
       position: primaryPosition || "SAP ABAP SUPER ADMIN"
     };
+  }
+
+  const spvAbapPosition = findSpvSapAbapPosition(principal);
+  if (spvAbapPosition) {
+    return { allowed: true, role: "USER", position: spvAbapPosition };
   }
 
   for (const pos of positions) {
@@ -496,7 +513,13 @@ export async function syncOidcUser(
 ): Promise<SyncedOidcUser> {
   const normalizedUsername = principal.username.trim().toUpperCase();
   const effectiveRole: "ADMIN" | "USER" = normalizedUsername === "TRSTDEV" ? "ADMIN" : mappedRole;
-  const effectivePosition = principal.oidcPosition || principal.positions[0]?.name || "";
+  const spvAbapPosition = findSpvSapAbapPosition(principal);
+  const isSpvAbap = Boolean(spvAbapPosition);
+  const effectivePosition =
+    (effectiveRole === "USER" && spvAbapPosition) ||
+    principal.oidcPosition ||
+    principal.positions[0]?.name ||
+    "";
   const dbPool = deps.dbPool ?? pool;
   const client: PoolClient = await dbPool.connect();
 
@@ -521,7 +544,7 @@ export async function syncOidcUser(
     const oidcModulesJson = JSON.stringify(oidcModules);
 
     const existingRes = await client.query(
-      `SELECT id, username, role, is_active, deleted_at
+      `SELECT id, username, role, is_active, deleted_at, oidc_position
          FROM app_users
         WHERE username = $1
         LIMIT 1`,
@@ -573,7 +596,9 @@ export async function syncOidcUser(
 
       const preset = effectiveRole === "ADMIN"
         ? normalizePermissions([...ADMIN_PRESET, "transport.create", "transport.release"], "ADMIN")
-        : REGULAR_USER_PRESET;
+        : isSpvAbap
+          ? normalizePermissions([...REGULAR_USER_PRESET, ...SPV_ABAP_PERMISSIONS], "USER")
+          : REGULAR_USER_PRESET;
       await replaceUserPermissions(client, Number(userRow.id), preset);
     } else if (existing.deleted_at) {
       // Soft-deleted users remain inactive and are not resurrected automatically
@@ -622,7 +647,7 @@ export async function syncOidcUser(
       if (effectiveRole === "ADMIN") {
         await client.query(
           `INSERT INTO app_user_permissions (user_id, permission_key)
-           VALUES ($1, 'transport.create'), ($1, 'transport.release')
+           VALUES ($1, 'transport.create'), ($1, 'transport.release'), ($1, 'issue.cr_references'), ($1, 'issue.glpi_references'), ($1, 'issue.view')
            ON CONFLICT (user_id, permission_key) DO NOTHING`,
           [userRow.id]
         );
@@ -633,6 +658,22 @@ export async function syncOidcUser(
               AND permission_key = ANY($2::text[])`,
           [userRow.id, USER_DISALLOWED_PERMISSIONS]
         );
+        if (isSpvAbap) {
+          const spvGrants = normalizePermissions(SPV_ABAP_PERMISSIONS, "USER");
+          await client.query(
+            `INSERT INTO app_user_permissions (user_id, permission_key)
+             SELECT $1, unnest($2::text[])
+             ON CONFLICT (user_id, permission_key) DO NOTHING`,
+            [userRow.id, spvGrants]
+          );
+        } else if (String(existing.oidc_position || "").toUpperCase().includes("SPV SAP ABAP")) {
+          await client.query(
+            `DELETE FROM app_user_permissions
+              WHERE user_id = $1
+                AND permission_key = ANY($2::text[])`,
+            [userRow.id, [...SPV_ABAP_PERMISSIONS]]
+          );
+        }
       }
     }
 

@@ -27,16 +27,16 @@ export function assertIssueReferenceChangesAllowed(
   actor: AuthUser
 ): void {
   const rules = [
-    ["crLinks", "issue.cr_references", true],
-    ["glpiTickets", "issue.glpi_references", true],
-    ["crHelpdeskNumbers", "issue.helpdesk_references", false]
+    ["crLinks", "issue.cr_references"],
+    ["glpiTickets", "issue.glpi_references"],
+    ["crHelpdeskNumbers", "issue.helpdesk_references"]
   ] as const;
-  for (const [field, permission, adminOnly] of rules) {
+  for (const [field, permission] of rules) {
     if (payload[field] === undefined) continue;
     const before = normalized(field, stored[field].join(";"));
     const after = normalized(field, payload[field]);
     if (before.length === after.length && before.every((item, index) => item === after[index])) continue;
-    if ((adminOnly && actor.role !== "ADMIN") || !actor.permissions.includes(permission)) {
+    if (!actor.permissions.includes(permission)) {
       throw new PermissionDeniedError();
     }
   }
