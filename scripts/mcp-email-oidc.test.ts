@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseMcpEmailConfig } from "../src/server/services/mcpEmailConfig.js";
-import { searchMcpEmails, sendMcpEmail } from "../src/server/services/mcpEmailService.js";
+import { McpEmailError, searchMcpEmails, sendMcpEmail } from "../src/server/services/mcpEmailService.js";
 import { searchConfiguredMcpEmails, sendConfiguredMcpEmail } from "../src/server/services/outlookService.js";
 import type { OidcTokenProvider } from "../src/server/auth/oidcService.js";
 
@@ -156,7 +156,11 @@ test("throws Bahasa Indonesia session-expired error if 401 refresh returns null 
       { to: "bob@example.test", subject: "Fail", body: "Null refresh" },
       { fetchImpl: always401Fetch, oidcTokenProvider: nullRefreshProvider }
     ),
-    /Sesi OIDC Anda telah berakhir\. Silakan logout lalu login kembali\./
+    (err: unknown) =>
+      err instanceof McpEmailError &&
+      err.status === 401 &&
+      err.code === "OIDC_SESSION_EXPIRED" &&
+      /Sesi OIDC Anda telah berakhir\. Silakan logout lalu login kembali\./.test(err.message)
   );
   assert.equal(fetchCount, 1);
 
@@ -171,7 +175,11 @@ test("throws Bahasa Indonesia session-expired error if 401 refresh returns null 
       { to: "bob@example.test", subject: "Fail", body: "Retry 401" },
       { fetchImpl: always401Fetch, oidcTokenProvider: validRefreshProvider }
     ),
-    /Sesi OIDC Anda telah berakhir\. Silakan logout lalu login kembali\./
+    (err: unknown) =>
+      err instanceof McpEmailError &&
+      err.status === 401 &&
+      err.code === "OIDC_SESSION_EXPIRED" &&
+      /Sesi OIDC Anda telah berakhir\. Silakan logout lalu login kembali\./.test(err.message)
   );
   // Initial request + exactly 1 retry
   assert.equal(fetchCount, 2);
@@ -281,4 +289,70 @@ test("outlookService uses local app_settings.outlook_mcp_config when OIDC is dis
     assert.equal(req.url, "https://gateway.example.test/mcp-email");
     assert.equal(req.auth, "Bearer oidc-gateway-token");
   }
+});
+
+test("throws OIDC_SESSION_REQUIRED for auto and personal modes when OIDC token is missing, but allows corporate fallback", async () => {
+  const localRawConfig = JSON.stringify({
+    mcpServers: {
+      mail: {
+        type: "http",
+        url: "http://corporate-only.example.test/mcp",
+        headers: { Authorization: "Bearer corporate-static-token" }
+      }
+    }
+  });
+  const missingTokenProvider: OidcTokenProvider = {
+    getAccessToken: async () => null
+  };
+  let fetchCalled = false;
+  const fakeFetch: typeof fetch = async (_input, init) => {
+    fetchCalled = true;
+    const request = JSON.parse(String(init?.body || "{}"));
+    if (request.method === "initialize") return rpcResponse({});
+    if (request.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (request.method === "tools/list") {
+      return rpcResponse({ tools: [{ name: "search_emails" }, { name: "read_email" }] });
+    }
+    return rpcResponse({ content: [{ type: "text", text: JSON.stringify({ emails: [] }) }] });
+  };
+
+  await assert.rejects(
+    searchConfiguredMcpEmails("ZGLT0", 5, 1000, undefined, {
+      loadSettings: async () => ({ outlook_mcp_config: localRawConfig }),
+      fetchImpl: fakeFetch,
+      oidcConfig: { enabled: true, gatewayUrl: "https://gateway.example.test" },
+      oidcTokenProvider: missingTokenProvider
+    }),
+    (err: unknown) =>
+      err instanceof McpEmailError &&
+      err.status === 401 &&
+      err.code === "OIDC_SESSION_REQUIRED" &&
+      /logout lalu login ulang/i.test(err.message) &&
+      /Company \/ Shared/i.test(err.message)
+  );
+  assert.equal(fetchCalled, false);
+
+  await assert.rejects(
+    searchConfiguredMcpEmails("ZGLT0", 5, 1000, "personal", {
+      loadSettings: async () => ({ outlook_mcp_config: localRawConfig }),
+      fetchImpl: fakeFetch,
+      oidcConfig: { enabled: true, gatewayUrl: "https://gateway.example.test" },
+      oidcTokenProvider: missingTokenProvider
+    }),
+    (err: unknown) =>
+      err instanceof McpEmailError &&
+      err.status === 401 &&
+      err.code === "OIDC_SESSION_REQUIRED" &&
+      /logout lalu login ulang/i.test(err.message)
+  );
+  assert.equal(fetchCalled, false);
+
+  const corpRows = await searchConfiguredMcpEmails("ZGLT0", 5, 1000, "corporate", {
+    loadSettings: async () => ({ outlook_mcp_config: localRawConfig }),
+    fetchImpl: fakeFetch,
+    oidcConfig: { enabled: true, gatewayUrl: "https://gateway.example.test" },
+    oidcTokenProvider: missingTokenProvider
+  });
+  assert.deepEqual(corpRows, []);
+  assert.equal(fetchCalled, true);
 });

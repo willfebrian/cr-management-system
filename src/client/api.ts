@@ -462,11 +462,20 @@ export type OutlookSearchEmailResult = {
 
 let cachedOutlookSettings: { limit: number; maxChars: number; timestamp: number } | null = null;
 
+export type SearchOutlookEmailOptions = {
+  onRetry?: (attempt: number) => void;
+  maxTimeoutRetries?: number;
+  retryDelayMs?: number;
+};
+
+const CLIENT_EMAIL_TIMEOUT_MESSAGE = "Server email lambat merespons. Silakan coba lagi sebentar.";
+
 export async function searchOutlookEmail(
   subject: string,
   limit?: number,
   maxChars?: number,
-  mailbox?: "personal" | "corporate"
+  mailbox?: "personal" | "corporate",
+  options: SearchOutlookEmailOptions = {}
 ): Promise<{ rows: OutlookSearchEmailResult[] }> {
   let finalLimit = limit;
   let finalMaxChars = maxChars;
@@ -496,7 +505,37 @@ export async function searchOutlookEmail(
   if (finalMaxChars && finalMaxChars > 0) queryParams.set("maxChars", String(finalMaxChars));
   if (mailbox) queryParams.set("mailbox", mailbox);
   const queryString = queryParams.toString();
-  return fetchJson(`/api/outlook/search-email?${queryString}`);
+
+  const maxTimeoutRetries = Math.max(0, Math.floor(options.maxTimeoutRetries ?? 1));
+  const retryDelayMs = Math.max(0, Math.floor(options.retryDelayMs ?? 2000));
+  let attempt = 0;
+
+  while (true) {
+    const response = await fetch(`/api/outlook/search-email?${queryString}`, { credentials: "include" });
+    const body = await response.json().catch(() => ({} as Record<string, any>));
+    if (response.ok) {
+      return body as { rows: OutlookSearchEmailResult[] };
+    }
+
+    const isProxyTimeout =
+      (response.status === 504 || response.status === 524) && body?.code !== "EMAIL_TIMEOUT";
+    if (isProxyTimeout && attempt < maxTimeoutRetries) {
+      attempt += 1;
+      options.onRetry?.(attempt);
+      if (retryDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      }
+      continue;
+    }
+
+    if (response.status === 403 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("permissions-changed"));
+    }
+    if (response.status === 504 || response.status === 524 || body?.code === "EMAIL_TIMEOUT") {
+      throw new Error(body?.message || CLIENT_EMAIL_TIMEOUT_MESSAGE);
+    }
+    throw new Error(body?.message || body?.error || `Request failed: ${response.status}`);
+  }
 }
 
 export type AiAnalysisResult = {

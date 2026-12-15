@@ -4,6 +4,7 @@ import { pool } from "../db/pool.js";
 import { parseMcpEmailConfig, type McpEmailConfig } from "./mcpEmailConfig.js";
 import {
   discoverMcpEmailServer,
+  McpEmailError,
   searchMcpEmails,
   sendMcpEmail,
   type McpEmailSendInput,
@@ -13,6 +14,11 @@ import {
 
 export type { OutlookEmailMatch } from "./mcpEmailService.js";
 
+export const OIDC_SESSION_REQUIRED_PERSONAL_MESSAGE =
+  "Sesi login Anda belum memiliki token OIDC untuk mengakses mailbox pribadi. Silakan logout lalu login ulang.";
+export const OIDC_SESSION_REQUIRED_AUTO_MESSAGE =
+  "Sesi login Anda belum memiliki token OIDC untuk mengakses mailbox pribadi. Silakan logout lalu login ulang, atau pilih mailbox Company / Shared.";
+
 type OutlookSettings = Record<string, string>;
 
 type OutlookMcpDependencies = {
@@ -21,6 +27,8 @@ type OutlookMcpDependencies = {
   sessionToken?: string;
   oidcTokenProvider?: OidcTokenProvider;
   oidcConfig?: { enabled: boolean; gatewayUrl: string };
+  maxTimeoutRetries?: number;
+  retryDelayMs?: number;
 };
 
 async function loadOutlookSettings(): Promise<OutlookSettings> {
@@ -42,7 +50,8 @@ function positiveInteger(value: number | undefined, configured: string | undefin
 
 async function resolveMcpRuntimeConfig(
   settings: OutlookSettings,
-  dependencies: OutlookMcpDependencies
+  dependencies: OutlookMcpDependencies,
+  options: { mailbox?: "personal" | "corporate"; requireOidcWhenUserContext?: boolean } = {}
 ): Promise<{ mcpConfig: McpEmailConfig; oidcTokenProvider?: OidcTokenProvider }> {
   const oidc = dependencies.oidcConfig ?? config.oidc;
   const rawConfig = settings.outlook_mcp_config;
@@ -76,6 +85,22 @@ async function resolveMcpRuntimeConfig(
         };
       }
     }
+    if (provider && !token) {
+      if (options.requireOidcWhenUserContext && options.mailbox !== "corporate") {
+        throw new McpEmailError(
+          options.mailbox === "personal"
+            ? OIDC_SESSION_REQUIRED_PERSONAL_MESSAGE
+            : OIDC_SESSION_REQUIRED_AUTO_MESSAGE,
+          { status: 401, code: "OIDC_SESSION_REQUIRED" }
+        );
+      }
+      if (!rawConfig?.trim() && String(oidc.gatewayUrl || "").trim()) {
+        throw new McpEmailError(OIDC_SESSION_REQUIRED_PERSONAL_MESSAGE, {
+          status: 401,
+          code: "OIDC_SESSION_REQUIRED"
+        });
+      }
+    }
   }
 
   if (!rawConfig?.trim()) {
@@ -99,14 +124,19 @@ export async function searchConfiguredMcpEmails(
   const mailbox = isDepsObject ? undefined : mailboxOrDependencies;
   const resolvedDeps = isDepsObject ? mailboxOrDependencies : dependencies;
   const settings = await (resolvedDeps.loadSettings || loadOutlookSettings)();
-  const { mcpConfig, oidcTokenProvider } = await resolveMcpRuntimeConfig(settings, resolvedDeps);
+  const { mcpConfig, oidcTokenProvider } = await resolveMcpRuntimeConfig(settings, resolvedDeps, {
+    mailbox,
+    requireOidcWhenUserContext: true
+  });
 
   return searchMcpEmails(mcpConfig, querySubject, {
     maxResults: positiveInteger(limit, settings.outlook_max_email_count, 5),
     maxBodyChars: positiveInteger(maxChars, settings.outlook_max_body_chars, 15000),
     mailbox,
     fetchImpl: resolvedDeps.fetchImpl,
-    oidcTokenProvider
+    oidcTokenProvider,
+    maxTimeoutRetries: resolvedDeps.maxTimeoutRetries,
+    retryDelayMs: resolvedDeps.retryDelayMs
   });
 }
 

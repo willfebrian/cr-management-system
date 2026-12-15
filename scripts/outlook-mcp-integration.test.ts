@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import test from "node:test";
+import express from "express";
+import { createOutlookRoutes } from "../src/server/routes/outlookRoutes.js";
+import { McpEmailError, EMAIL_TIMEOUT_MESSAGE } from "../src/server/services/mcpEmailService.js";
 import {
+  OIDC_SESSION_REQUIRED_AUTO_MESSAGE,
   searchConfiguredMcpEmails,
   sendConfiguredMcpEmail,
   testConfiguredMcpEmail
@@ -80,4 +85,71 @@ test("uses the configured MCP Email server to send a reminder", async () => {
     }
   });
   assert.equal(result.messageId, "message-99");
+});
+
+test("outlookRoutes sets Cache-Control: no-store and maps McpEmailError to HTTP status and JSON", async () => {
+  let mode: "ok" | "oidc" | "timeout" = "ok";
+  const app = express();
+  app.use((req, _res, next) => {
+    (req as any).authUser = { id: 1, username: "TRST-WILLIAM", role: "USER", permissions: ["issue.view"] };
+    (req as any).authToken = "session-token";
+    next();
+  });
+  app.use(
+    "/api/outlook",
+    createOutlookRoutes({
+      searchOutlookEmails: async () => {
+        if (mode === "oidc") {
+          throw new McpEmailError(OIDC_SESSION_REQUIRED_AUTO_MESSAGE, {
+            status: 401,
+            code: "OIDC_SESSION_REQUIRED"
+          });
+        }
+        if (mode === "timeout") {
+          throw new McpEmailError(EMAIL_TIMEOUT_MESSAGE, {
+            status: 504,
+            code: "EMAIL_TIMEOUT",
+            retryable: true
+          });
+        }
+        return [];
+      }
+    })
+  );
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const okResp = await fetch(`${baseUrl}/api/outlook/search-email?q=ZGLT0`);
+    assert.equal(okResp.status, 200);
+    assert.equal(okResp.headers.get("cache-control"), "no-store");
+
+    mode = "oidc";
+    const oidcResp = await fetch(`${baseUrl}/api/outlook/search-email?q=ZGLT0`);
+    assert.equal(oidcResp.status, 401);
+    assert.equal(oidcResp.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await oidcResp.json(), {
+      ok: false,
+      code: "OIDC_SESSION_REQUIRED",
+      retryable: false,
+      message: OIDC_SESSION_REQUIRED_AUTO_MESSAGE
+    });
+
+    mode = "timeout";
+    const timeoutResp = await fetch(`${baseUrl}/api/outlook/search-email?q=ZGLT0`);
+    assert.equal(timeoutResp.status, 504);
+    assert.equal(timeoutResp.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await timeoutResp.json(), {
+      ok: false,
+      code: "EMAIL_TIMEOUT",
+      retryable: true,
+      message: EMAIL_TIMEOUT_MESSAGE
+    });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

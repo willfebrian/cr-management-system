@@ -17,6 +17,7 @@ import { PermissionDeniedError } from "./issues/issueReferenceAuthorization.js";
 import { ProjectRepositoryError } from "./db/projectRepository.js";
 import { transportRequestRoutes } from "./routes/transportRequestRoutes.js";
 import { transportReleaseRoutes } from "./routes/transportReleaseRoutes.js";
+import { McpEmailError } from "./services/mcpEmailService.js";
 import { assertDatabaseSchema, checkDatabaseHealth, pool } from "./db/pool.js";
 
 import {moduleRoutes} from './routes/moduleRoutes.js';
@@ -67,6 +68,14 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
   if (error instanceof PermissionDeniedError) return res.status(error.status).json({ ok: false, code: error.code, message });
   if (error instanceof ProjectRepositoryError) {
     return res.status(error.status).json({ ok: false, message, code: error.code });
+  }
+  if (error instanceof McpEmailError) {
+    return res.status(error.status).json({
+      ok: false,
+      code: error.code,
+      retryable: error.retryable,
+      message
+    });
   }
   res.status(500).json({ ok: false, message });
 });

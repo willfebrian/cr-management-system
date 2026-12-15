@@ -6281,6 +6281,7 @@ function IssueEditor({
   const [glpiPreview, setGlpiPreview] = useState<Record<string, { title?: string; openedAt?: string; status?: string; notFound?: boolean }>>({});
   const [expandedPhases, setExpandedPhases] = useState<ExpandedIssueSections>({ initiation: true, dev: true, qa: true, prd: true });
   const [fetchingEmail, setFetchingEmail] = useState(false);
+  const [retryingEmail, setRetryingEmail] = useState(false);
   const [emailMailboxTarget, setEmailMailboxTarget] = useState<"auto" | "personal" | "corporate">("auto");
   const [fetchedEmailContext, setFetchedEmailContext] = useState<string | null>(null);
   const [fetchingGlpi, setFetchingGlpi] = useState(false);
@@ -6401,9 +6402,12 @@ function IssueEditor({
       return;
     }
     setFetchingEmail(true);
+    setRetryingEmail(false);
     try {
       const mailboxArg = emailMailboxTarget === "auto" ? undefined : emailMailboxTarget;
-      const res = await searchOutlookEmail(targetSubject, undefined, undefined, mailboxArg);
+      const res = await searchOutlookEmail(targetSubject, undefined, undefined, mailboxArg, {
+        onRetry: () => setRetryingEmail(true)
+      });
       if (!res.rows || res.rows.length === 0) {
         setFetchedEmailContext(null);
         onNotify?.("error", `No Outlook email found matching subject "${targetSubject}"`);
@@ -6421,8 +6425,13 @@ function IssueEditor({
     } catch (err) {
       setFetchedEmailContext(null);
       const msg = err instanceof Error ? err.message : String(err);
-      onNotify?.("error", `Failed to fetch email from Outlook: ${msg}`);
+      if (msg.startsWith("Sesi ") || msg.startsWith("Server email ")) {
+        onNotify?.("error", msg);
+      } else {
+        onNotify?.("error", `Failed to fetch email from Outlook: ${msg}`);
+      }
     } finally {
+      setRetryingEmail(false);
       setFetchingEmail(false);
     }
   }
@@ -7481,7 +7490,7 @@ function IssueEditor({
                     title="Fetch email content from Outlook Desktop / MCP Email"
                   >
                     {fetchingEmail ? <Loader2 className="spinner" size={14} /> : <Mail size={14} />}
-                    {fetchingEmail ? "Fetching..." : "Fetch Email"}
+                    {fetchingEmail ? (retryingEmail ? "Retrying..." : "Fetching...") : "Fetch Email"}
                   </button>
                 </div>
               </label>

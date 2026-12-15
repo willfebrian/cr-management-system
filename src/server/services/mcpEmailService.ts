@@ -3,7 +3,87 @@ import type { OidcTokenProvider } from "../auth/oidcService.js";
 
 const REQUIRED_EMAIL_TOOLS = ["search_emails", "read_email"] as const;
 const REQUIRED_SEND_EMAIL_TOOLS = ["send_email"] as const;
-const OIDC_SESSION_EXPIRED_MESSAGE = "Sesi OIDC Anda telah berakhir. Silakan logout lalu login kembali.";
+export const OIDC_SESSION_EXPIRED_MESSAGE = "Sesi OIDC Anda telah berakhir. Silakan logout lalu login kembali.";
+export const EMAIL_TIMEOUT_MESSAGE = "Server email lambat merespons. Silakan coba lagi sebentar.";
+
+export type McpEmailErrorCode =
+  | "OIDC_SESSION_REQUIRED"
+  | "OIDC_SESSION_EXPIRED"
+  | "EMAIL_TIMEOUT"
+  | "EMAIL_UPSTREAM_ERROR";
+
+export class McpEmailError extends Error {
+  readonly status: number;
+  readonly code: McpEmailErrorCode;
+  readonly retryable: boolean;
+
+  constructor(
+    message: string,
+    options: { status: number; code: McpEmailErrorCode; retryable?: boolean }
+  ) {
+    super(message);
+    this.name = "McpEmailError";
+    this.status = options.status;
+    this.code = options.code;
+    this.retryable = Boolean(options.retryable);
+  }
+}
+
+const RETRYABLE_TIMEOUT_HTTP_STATUSES = new Set([408, 502, 504, 524]);
+const TIMEOUT_MESSAGE_PATTERN = /timeout|timed out|aborted|socket hang up|other side closed|terminated|gateway error|client disconnected|upstream.*abort/i;
+const TIMEOUT_ERROR_CODES = new Set([
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "ETIMEDOUT",
+  "ECONNRESET",
+  "EPIPE"
+]);
+
+function isTimeoutNetworkError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { name?: unknown; code?: unknown; message?: unknown; cause?: unknown };
+  if (err.name === "AbortError" || err.name === "TimeoutError") return true;
+  if (typeof err.code === "string" && TIMEOUT_ERROR_CODES.has(err.code)) return true;
+  if (typeof err.message === "string" && TIMEOUT_MESSAGE_PATTERN.test(err.message)) return true;
+  if (err.cause && typeof err.cause === "object") {
+    const cause = err.cause as { name?: unknown; code?: unknown; message?: unknown };
+    if (cause.name === "AbortError" || cause.name === "TimeoutError") return true;
+    if (typeof cause.code === "string" && TIMEOUT_ERROR_CODES.has(cause.code)) return true;
+    if (typeof cause.message === "string" && TIMEOUT_MESSAGE_PATTERN.test(cause.message)) return true;
+  }
+  return false;
+}
+
+function isTimeoutMcpError(error: unknown): error is McpEmailError {
+  return error instanceof McpEmailError && error.code === "EMAIL_TIMEOUT";
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withTimeoutRetry<T>(
+  fn: () => Promise<T>,
+  options: { maxRetries: number; retryDelayMs: number }
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (isTimeoutMcpError(error) && attempt < options.maxRetries) {
+        attempt += 1;
+        if (options.retryDelayMs > 0) {
+          await sleep(options.retryDelayMs);
+        }
+        continue;
+      }
+      throw error;
+    }
+  }
+}
 
 export type McpEmailConnectionResult = {
   server: McpEmailServerConfig;
@@ -54,7 +134,11 @@ class McpHttpClient {
       params
     });
     if (response.error) {
-      throw new Error(`MCP ${method} failed: ${response.error.message || "Unknown JSON-RPC error"}`);
+      const errorMessage = String(response.error.message || "Unknown JSON-RPC error");
+      if (TIMEOUT_MESSAGE_PATTERN.test(errorMessage)) {
+        throw new McpEmailError(EMAIL_TIMEOUT_MESSAGE, { status: 504, code: "EMAIL_TIMEOUT", retryable: true });
+      }
+      throw new Error(`MCP ${method} failed: ${errorMessage}`);
     }
     return response.result;
   }
@@ -84,6 +168,9 @@ class McpHttpClient {
         body: JSON.stringify(payload)
       });
     } catch (error) {
+      if (isTimeoutNetworkError(error)) {
+        throw new McpEmailError(EMAIL_TIMEOUT_MESSAGE, { status: 504, code: "EMAIL_TIMEOUT", retryable: true });
+      }
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Could not connect to MCP server "${this.server.name}": ${message}`);
     }
@@ -96,17 +183,20 @@ class McpHttpClient {
     if (response.status === 401 && this.oidcTokenProvider) {
       const refreshedToken = await this.oidcTokenProvider.getAccessToken(true);
       if (!refreshedToken) {
-        throw new Error(OIDC_SESSION_EXPIRED_MESSAGE);
+        throw new McpEmailError(OIDC_SESSION_EXPIRED_MESSAGE, { status: 401, code: "OIDC_SESSION_EXPIRED" });
       }
       response = await this.sendPost(payload, refreshedToken);
       if (response.status === 401) {
-        throw new Error(OIDC_SESSION_EXPIRED_MESSAGE);
+        throw new McpEmailError(OIDC_SESSION_EXPIRED_MESSAGE, { status: 401, code: "OIDC_SESSION_EXPIRED" });
       }
     }
 
     const nextSessionId = response.headers.get("mcp-session-id");
     if (nextSessionId) this.sessionId = nextSessionId;
     if (!response.ok) {
+      if (RETRYABLE_TIMEOUT_HTTP_STATUSES.has(response.status)) {
+        throw new McpEmailError(EMAIL_TIMEOUT_MESSAGE, { status: 504, code: "EMAIL_TIMEOUT", retryable: true });
+      }
       throw new Error(`MCP server "${this.server.name}" returned HTTP ${response.status}.`);
     }
     if (!expectJson || response.status === 202 || response.status === 204) return {};
@@ -138,6 +228,8 @@ async function connectMcpEmailServer(
   oidcTokenProvider?: OidcTokenProvider
 ) {
   const failures: string[] = [];
+  let timeoutFailures = 0;
+  let lastTimeoutError: McpEmailError | null = null;
   for (const server of config.servers) {
     try {
       const client = new McpHttpClient(server, fetchImpl, oidcTokenProvider);
@@ -159,9 +251,21 @@ async function connectMcpEmailServer(
       }
       return { client, server, tools, toolDefinitions };
     } catch (error) {
-      if (error instanceof Error && error.message === OIDC_SESSION_EXPIRED_MESSAGE) throw error;
+      if (
+        error instanceof McpEmailError &&
+        (error.code === "OIDC_SESSION_EXPIRED" || error.code === "OIDC_SESSION_REQUIRED")
+      ) {
+        throw error;
+      }
+      if (isTimeoutMcpError(error)) {
+        timeoutFailures += 1;
+        lastTimeoutError = error;
+      }
       failures.push(`${server.name}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+  if (timeoutFailures > 0 && timeoutFailures === config.servers.length && lastTimeoutError) {
+    throw lastTimeoutError;
   }
   throw new Error(`No configured MCP server exposes ${requiredTools.join(" and ")}. ${failures.join("; ")}`);
 }
@@ -178,6 +282,9 @@ export async function discoverMcpEmailServer(
 function toolPayload(result: any, toolName: string): any {
   if (result?.isError) {
     const message = result?.content?.find((entry: any) => entry?.type === "text")?.text;
+    if (typeof message === "string" && TIMEOUT_MESSAGE_PATTERN.test(message)) {
+      throw new McpEmailError(EMAIL_TIMEOUT_MESSAGE, { status: 504, code: "EMAIL_TIMEOUT", retryable: true });
+    }
     throw new Error(`MCP tool ${toolName} failed${message ? `: ${message}` : "."}`);
   }
   if (result?.structuredContent !== undefined) return result.structuredContent;
@@ -263,9 +370,13 @@ export async function searchMcpEmails(
     fetchImpl?: typeof fetch;
     mailbox?: "personal" | "corporate";
     oidcTokenProvider?: OidcTokenProvider;
+    maxTimeoutRetries?: number;
+    retryDelayMs?: number;
   }
 ): Promise<OutlookEmailMatch[]> {
   if (!subject.trim()) return [];
+  const maxRetries = Math.max(0, Math.floor(options.maxTimeoutRetries ?? 1));
+  const retryDelayMs = Math.max(0, Math.floor(options.retryDelayMs ?? 3000));
   const { client } = await connectMcpEmailServer(config, options.fetchImpl || fetch, REQUIRED_EMAIL_TOOLS, options.oidcTokenProvider);
 
   const executeSearch = async (mailboxTarget?: "personal" | "corporate") => {
@@ -277,15 +388,17 @@ export async function searchMcpEmails(
     if (mailboxTarget) {
       searchArgs.mailbox = mailboxTarget;
     }
-    const searchResult = await client.request("tools/call", {
-      name: "search_emails",
-      arguments: searchArgs
-    });
-    const parsedPayload = toolPayload(searchResult, "search_emails");
-    if (typeof parsedPayload === "string" && parsedPayload.includes("Kredensial email pribadi Anda belum dikonfigurasi")) {
-      throw new Error("PERSONAL_NOT_CONFIGURED: " + parsedPayload);
-    }
-    return searchRows(parsedPayload);
+    return withTimeoutRetry(async () => {
+      const searchResult = await client.request("tools/call", {
+        name: "search_emails",
+        arguments: searchArgs
+      });
+      const parsedPayload = toolPayload(searchResult, "search_emails");
+      if (typeof parsedPayload === "string" && parsedPayload.includes("Kredensial email pribadi Anda belum dikonfigurasi")) {
+        throw new Error("PERSONAL_NOT_CONFIGURED: " + parsedPayload);
+      }
+      return searchRows(parsedPayload);
+    }, { maxRetries, retryDelayMs });
   };
 
   let summaries: any[] = [];
@@ -299,6 +412,9 @@ export async function searchMcpEmails(
       summaries = await executeSearch("personal");
       effectiveMailbox = "personal";
     } catch (err) {
+      if (err instanceof McpEmailError) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (
         msg.includes("PERSONAL_NOT_CONFIGURED") ||
@@ -324,29 +440,43 @@ export async function searchMcpEmails(
     throw new Error("MCP search_emails results did not include messageId values.");
   }
 
-  return Promise.all(ids.map(async (id) => {
+  // Read sequentially because Exchange 2007 IMAP serializes INBOX locks per user,
+  // and parallel read_email calls can queue past the upstream 60s timeout.
+  const emails: OutlookEmailMatch[] = [];
+  for (const id of ids) {
     const readArgs: Record<string, unknown> = { messageId: id };
     if (effectiveMailbox) {
       readArgs.mailbox = effectiveMailbox;
     }
     try {
-      const readResult = await client.request("tools/call", {
-        name: "read_email",
-        arguments: readArgs
-      });
-      return normalizeEmail(toolPayload(readResult, "read_email"), options.maxBodyChars);
+      const email = await withTimeoutRetry(async () => {
+        const readResult = await client.request("tools/call", {
+          name: "read_email",
+          arguments: readArgs
+        });
+        return normalizeEmail(toolPayload(readResult, "read_email"), options.maxBodyChars);
+      }, { maxRetries, retryDelayMs });
+      emails.push(email);
     } catch (err) {
+      if (err instanceof McpEmailError) {
+        throw err;
+      }
       if (!options.mailbox && effectiveMailbox === "personal") {
         // Jika read pada personal gagal, coba read pada corporate
-        const fallbackReadResult = await client.request("tools/call", {
-          name: "read_email",
-          arguments: { messageId: id, mailbox: "corporate" }
-        });
-        return normalizeEmail(toolPayload(fallbackReadResult, "read_email"), options.maxBodyChars);
+        const fallbackEmail = await withTimeoutRetry(async () => {
+          const fallbackReadResult = await client.request("tools/call", {
+            name: "read_email",
+            arguments: { messageId: id, mailbox: "corporate" }
+          });
+          return normalizeEmail(toolPayload(fallbackReadResult, "read_email"), options.maxBodyChars);
+        }, { maxRetries, retryDelayMs });
+        emails.push(fallbackEmail);
+        continue;
       }
       throw err;
     }
-  }));
+  }
+  return emails;
 }
 
 export async function sendMcpEmail(
