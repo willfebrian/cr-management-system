@@ -214,23 +214,21 @@ test("syncOidcUser assigns preset permissions only for newly created users", asy
   assert.ok(queries.some((q) => q.sql.includes("INSERT INTO app_user_permissions")));
   assert.deepEqual(created.permissions, REGULAR_USER_PRESET);
 
-  // Second sync: existing user -> must NOT replace all permissions; syncs ADMIN transport & reference perms
+  // Second sync: existing user with ADMIN -> must preserve Admin-configured permissions without deleting or inserting
   queries.length = 0;
   userExists = true;
   const updated = await syncOidcUser(makePrincipal(), "ADMIN", { dbPool: fakePool });
   assert.equal(updated.role, "ADMIN");
   assert.equal(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")), false);
-  assert.ok(queries.some((q) =>
-    q.sql.includes("transport.create") &&
-    q.sql.includes("transport.release") &&
-    q.sql.includes("issue.cr_references") &&
-    q.sql.includes("issue.glpi_references")
-  ));
+  assert.equal(queries.some((q) => q.sql.includes("INSERT INTO app_user_permissions")), false);
 
-  // Third sync: USER role strips locked/admin-only permissions
+  // Third sync: USER role strips ONLY admin-only (users.view, users.manage) permissions
   queries.length = 0;
   await syncOidcUser(makePrincipal(), "USER", { dbPool: fakePool });
-  assert.ok(queries.some((q) => q.sql.includes("DELETE FROM app_user_permissions")));
+  const deletePerm = queries.find((q) => q.sql.includes("DELETE FROM app_user_permissions"));
+  assert.ok(deletePerm);
+  assert.deepEqual(deletePerm.params[1], ["users.view", "users.manage"]);
+  assert.equal(queries.some((q) => q.sql.includes("INSERT INTO app_user_permissions")), false);
   assert.ok(ADMIN_PRESET.length > REGULAR_USER_PRESET.length);
 });
 
@@ -332,8 +330,8 @@ function makeStatefulSyncPool(initial?: {
   return { dbPool, queries, perms };
 }
 
-test("syncOidcUser grants SPV SAP ABAP permissions to USER, handles demotion, and preserves ADMIN grants", async () => {
-  // (a) New SPV SAP ABAP user gets USER role + REGULAR_USER_PRESET + SPV_ABAP_PERMISSIONS
+test("syncOidcUser sets initial preset for new users and preserves Admin-configured permissions for existing users", async () => {
+  // (a) New SPV SAP ABAP user gets USER role + initial preset (REGULAR_USER_PRESET + SPV_ABAP_PERMISSIONS)
   const newSpv = makeStatefulSyncPool();
   const createdSpv = await syncOidcUser(
     makePrincipal({ username: "TRST-FIQIH", positions: [{ name: "SPV SAP MM" }, { name: "SPV SAP ABAP" }], oidcPosition: "SPV SAP MM" }),
@@ -348,46 +346,44 @@ test("syncOidcUser grants SPV SAP ABAP permissions to USER, handles demotion, an
   );
   assert.equal(createdSpv.permissions.includes("users.manage"), false);
 
-  // (b) Existing ADMIN (previously mapped for SPV SAP ABAP) transitions to USER, loses admin-only grants, and keeps/gains SPV grants
-  const existingAdminSpv = makeStatefulSyncPool({
+  // (b) Existing USER with Admin-unchecked transport.release & Admin-granted feature permissions keeps exact choices on OIDC login (only users.view/users.manage stripped)
+  const existingSpvCustom = makeStatefulSyncPool({
     username: "TRST-WILLIAM",
     role: "ADMIN",
     oidc_position: "SPV SAP ABAP",
-    permissions: [...REGULAR_USER_PRESET, "users.view", "users.manage", "master_data.modules", "transport.sync", "settings.general"]
+    permissions: [
+      ...REGULAR_USER_PRESET,
+      "users.view",
+      "users.manage",
+      "transport.create",
+      "transport.sync",
+      "issue.cr_references",
+      "issue.glpi_references",
+      "master_data.modules",
+      "settings.general"
+    ]
   });
-  const demotedToSpvUser = await syncOidcUser(
+  const syncedSpvUser = await syncOidcUser(
     makePrincipal({ username: "TRST-WILLIAM", positions: [{ name: "STAFF SAP MM" }, { name: "SPV SAP ABAP" }], oidcPosition: "STAFF SAP MM" }),
     "USER",
-    { dbPool: existingAdminSpv.dbPool }
+    { dbPool: existingSpvCustom.dbPool }
   );
-  assert.equal(demotedToSpvUser.role, "USER");
-  assert.equal(demotedToSpvUser.oidcPosition, "SPV SAP ABAP");
-  for (const key of SPV_ABAP_PERMISSIONS) {
-    assert.equal(demotedToSpvUser.permissions.includes(key), true, `expected ${key} for SPV SAP ABAP`);
+  assert.equal(syncedSpvUser.role, "USER");
+  assert.equal(syncedSpvUser.oidcPosition, "SPV SAP ABAP");
+  for (const preserved of ["transport.create", "transport.sync", "issue.cr_references", "issue.glpi_references", "master_data.modules", "settings.general"] as const) {
+    assert.equal(syncedSpvUser.permissions.includes(preserved), true, `expected Admin-granted ${preserved} preserved`);
   }
-  for (const stripped of ["users.view", "users.manage", "master_data.modules", "transport.sync", "settings.general"]) {
-    assert.equal(demotedToSpvUser.permissions.includes(stripped as any), false, `expected ${stripped} stripped`);
+  assert.equal(syncedSpvUser.permissions.includes("transport.release"), false, "expected Admin-unchecked transport.release NOT re-added on login");
+  for (const stripped of ["users.view", "users.manage"] as const) {
+    assert.equal(syncedSpvUser.permissions.includes(stripped), false, `expected ${stripped} stripped for USER`);
   }
 
-  // (c) Existing SPV SAP ABAP demoted to STAFF SAP ABAP revokes SPV_ABAP_PERMISSIONS while retaining issue.view
-  const demotedFromSpv = await syncOidcUser(
-    makePrincipal({ username: "TRST-WILLIAM", positions: [{ name: "STAFF SAP ABAP" }], oidcPosition: "STAFF SAP ABAP" }),
-    "USER",
-    { dbPool: existingAdminSpv.dbPool }
-  );
-  assert.equal(demotedFromSpv.role, "USER");
-  assert.equal(demotedFromSpv.oidcPosition, "STAFF SAP ABAP");
-  assert.equal(demotedFromSpv.permissions.includes("issue.view"), true);
-  for (const key of SPV_ABAP_PERMISSIONS) {
-    assert.equal(demotedFromSpv.permissions.includes(key), false, `expected ${key} revoked on demotion`);
-  }
-
-  // (d) Regular STAFF SAP ABAP user does NOT auto-receive SPV_ABAP_PERMISSIONS, while manual non-locked grants remain
+  // (c) Existing STAFF SAP ABAP user preserves all Admin-granted feature permissions and strips only users.view/users.manage
   const regularStaff = makeStatefulSyncPool({
     username: "TRST-BUDI",
     role: "USER",
     oidc_position: "STAFF SAP ABAP",
-    permissions: [...REGULAR_USER_PRESET, "issue.cr_references", "users.manage"]
+    permissions: [...REGULAR_USER_PRESET, "transport.create", "issue.cr_references", "master_data.modules", "settings.general", "users.manage"]
   });
   const syncedStaff = await syncOidcUser(
     makePrincipal({ username: "TRST-BUDI", positions: [{ name: "STAFF SAP ABAP" }], oidcPosition: "STAFF SAP ABAP" }),
@@ -395,27 +391,29 @@ test("syncOidcUser grants SPV SAP ABAP permissions to USER, handles demotion, an
     { dbPool: regularStaff.dbPool }
   );
   assert.equal(syncedStaff.permissions.includes("users.manage"), false);
-  assert.equal(syncedStaff.permissions.includes("transport.create"), false);
+  assert.equal(syncedStaff.permissions.includes("transport.create"), true);
+  assert.equal(syncedStaff.permissions.includes("issue.cr_references"), true);
+  assert.equal(syncedStaff.permissions.includes("master_data.modules"), true);
+  assert.equal(syncedStaff.permissions.includes("settings.general"), true);
   assert.equal(syncedStaff.permissions.includes("transport.release"), false);
   assert.equal(syncedStaff.permissions.includes("issue.glpi_references"), false);
-  assert.equal(syncedStaff.permissions.includes("issue.cr_references"), true);
 
-  // (e) Existing ADMIN (TRSTDEV) keeps ADMIN role and ensures transport + reference grants
+  // (d) Existing ADMIN (TRSTDEV) preserves Admin-configured permissions untouched on login (neither inserts nor deletes)
   const existingDevAdmin = makeStatefulSyncPool({
     username: "TRSTDEV",
     role: "ADMIN",
     oidc_position: "SPV SAP ABAP",
-    permissions: ["users.view", "users.manage"]
+    permissions: ["users.view", "users.manage", "issue.view"]
   });
+  existingDevAdmin.queries.length = 0;
   const syncedAdmin = await syncOidcUser(
     makePrincipal({ username: "TRSTDEV", positions: [{ name: "SPV SAP ABAP" }], oidcPosition: "SPV SAP ABAP" }),
     "ADMIN",
     { dbPool: existingDevAdmin.dbPool }
   );
   assert.equal(syncedAdmin.role, "ADMIN");
-  for (const key of ["users.manage", "issue.view", "transport.create", "transport.release", "issue.cr_references", "issue.glpi_references"] as const) {
-    assert.equal(syncedAdmin.permissions.includes(key), true, `expected ${key} for ADMIN`);
-  }
+  assert.deepEqual(syncedAdmin.permissions, ["issue.view", "users.view", "users.manage"]);
+  assert.equal(existingDevAdmin.queries.some((q) => /app_user_permissions/i.test(q.sql) && /(INSERT|DELETE)/i.test(q.sql)), false);
 });
 
 test("syncOidcUser auto-links app_users.person_id by email when unlinked and skips when already linked", async () => {

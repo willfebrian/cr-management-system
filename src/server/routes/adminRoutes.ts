@@ -1,7 +1,7 @@
 import { Router } from "express";
 import net from "net";
 import { pool } from "../db/pool.js";
-import { requireAdmin, requirePermission, resolveAuthUser } from "../auth/middleware.js";
+import { requirePermission, resolveAuthUser } from "../auth/middleware.js";
 import { transportSystemOptions, visibleSettings, writableSettings } from "../admin/settingsPermissionPolicy.js";
 import { recordActivityLog } from "../db/auditRepository.js";
 import { deleteAdminPerson, PeopleAdminError } from "../admin/peopleAdminService.js";
@@ -100,7 +100,7 @@ adminRoutes.put("/people/:id", requirePermission("master_data.people"), async (r
   }
 });
 
-adminRoutes.delete("/people/:id", requireAdmin, requirePermission("master_data.people"), async (req, res, next) => {
+adminRoutes.delete("/people/:id", requirePermission("master_data.people"), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     await deleteAdminPerson(id);
@@ -346,7 +346,7 @@ adminRoutes.get("/docx-templates/:type/download", requirePermission("settings.te
   }
 });
 
-adminRoutes.post("/docx-templates/:type/upload", requirePermission("settings.templates"), requireAdmin, async (req, res, next) => {
+adminRoutes.post("/docx-templates/:type/upload", requirePermission("settings.templates"), async (req, res, next) => {
   try {
     const type = String(req.params.type || "single");
     const { contentBase64 } = req.body;
@@ -379,7 +379,7 @@ adminRoutes.post("/docx-templates/:type/upload", requirePermission("settings.tem
   }
 });
 
-adminRoutes.post("/docx-templates/:type/reset", requirePermission("settings.templates"), requireAdmin, async (req, res, next) => {
+adminRoutes.post("/docx-templates/:type/reset", requirePermission("settings.templates"), async (req, res, next) => {
   try {
     const type = String(req.params.type || "single");
     const paths = getDocxPaths(type);

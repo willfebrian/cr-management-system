@@ -679,7 +679,7 @@ Regards,
   const [showAdminAppearanceModal, setShowAdminAppearanceModal] = useState(false);
 
   function handleSaveAppearanceClick() {
-    if (isAdmin && has("settings.general")) {
+    if (has("settings.general")) {
       setShowAdminAppearanceModal(true);
     } else {
       saveAppearanceSettingsLocalOnly();
@@ -2668,7 +2668,7 @@ Regards,
 
       {activeTab === "appearance" && allowedTab("appearance") && (
         <div className="settings-tab" style={{ display: "flex", flexDirection: "column", gap: "2rem", maxWidth: "100%", paddingBottom: "5rem" }}>
-          {!isAdmin ? (
+          {!has("settings.general") ? (
             <div style={{ padding: "0.875rem 1.25rem", borderRadius: "8px", background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#166534", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: "8px" }}>
               <CheckCircle2 size={16} color="#16a34a" />
               <span><strong>Personal Preferences Mode:</strong> Changes made here are saved <strong>ONLY to your browser's Local Storage</strong> and will not alter database defaults or affect other users.</span>

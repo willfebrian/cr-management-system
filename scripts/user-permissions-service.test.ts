@@ -43,25 +43,39 @@ test("non-admin and admin without management grant cannot save grants", async ()
   assert.equal(db.calls.length, 0);
 });
 
-test("unknown grant and admin-only grants are rejected for USER while CR and reference grants are allowed", async () => {
+test("unknown grant and user-management admin-only grants are rejected for USER while feature grants are allowed", async () => {
   const db = database();
   const service = createUserManagementService(db as never, async () => "unused");
   await assert.rejects(service.updateManagedUserPermissions(2, ["issue.unknown"], actor as never));
+  await assert.rejects(service.updateManagedUserPermissions(2, ["users.view"], actor as never));
   await assert.rejects(service.updateManagedUserPermissions(2, ["users.manage"], actor as never));
-  await assert.rejects(service.updateManagedUserPermissions(2, ["master_data.modules"], actor as never));
   assert.deepEqual(db.grants, ["issue.view"]);
 
   const updated = await service.updateManagedUserPermissions(
     2,
-    ["transport.create", "transport.release", "issue.cr_references", "issue.glpi_references"],
+    [
+      "transport.create",
+      "transport.release",
+      "transport.sync",
+      "issue.cr_references",
+      "issue.glpi_references",
+      "master_data.modules",
+      "settings.general",
+      "settings.templates"
+    ],
     actor as never
   );
   assert.deepEqual(updated.permissions, [
     "transport.create",
     "transport.release",
+    "transport.sync",
     "issue.view",
     "issue.cr_references",
-    "issue.glpi_references"
+    "issue.glpi_references",
+    "master_data.view",
+    "master_data.modules",
+    "settings.general",
+    "settings.templates"
   ]);
 });
 
@@ -90,14 +104,14 @@ test("new users receive selected grants and never inherit transport create", asy
   assert.equal((insert?.params[1] as string[]).includes("transport.create"), false);
 });
 
-test("demoting a manager clears administrator-only grants while retaining non-admin grants", async () => {
+test("demoting a manager clears administrator-only grants while retaining feature grants", async () => {
   const target = { ...baseUser, id: 2, role: "ADMIN" };
   const db = database(target, ["users.view", "users.manage", "master_data.modules", "issue.cr_references", "issue.helpdesk_references"], 2);
   const service = createUserManagementService(db as never, async () => "unused");
   await service.updateManagedUserProfile(2, { role: "USER" }, actor as never);
   assert.equal(db.grants.includes("users.view"), false);
   assert.equal(db.grants.includes("users.manage"), false);
-  assert.equal(db.grants.includes("master_data.modules"), false);
+  assert.equal(db.grants.includes("master_data.modules"), true);
   assert.equal(db.grants.includes("issue.cr_references"), true);
   assert.equal(db.grants.includes("issue.helpdesk_references"), true);
 });

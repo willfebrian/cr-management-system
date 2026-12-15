@@ -48,7 +48,7 @@ test("transportActionsAreIndependent", () => {
 test("userCannotHoldManagementGrant", () => {
   assert.throws(() => normalizePermissions(["users.manage"], "USER"));
   assert.throws(() => normalizePermissions(["users.view"], "USER"));
-  assert.throws(() => normalizePermissions(["master_data.modules"], "USER"));
+  assert.deepEqual(normalizePermissions(["master_data.modules"], "USER"), ["master_data.view", "master_data.modules"]);
 });
 
 test("nonAdminCanHoldReferenceAndSpvGrants", () => {
@@ -60,8 +60,7 @@ test("nonAdminCanHoldReferenceAndSpvGrants", () => {
     "issue.cr_references",
     "issue.glpi_references"
   ]);
-  assert.equal(USER_ROLE_LOCKED_PERMISSIONS.includes("transport.create"), false);
-  assert.equal(USER_ROLE_LOCKED_PERMISSIONS.includes("transport.release"), false);
+  assert.deepEqual(USER_ROLE_LOCKED_PERMISSIONS, []);
 });
 
 test("unknownPermissionIsRejected", () => {

@@ -9,19 +9,12 @@ import {
   PERMISSION_CATALOG,
   REGULAR_USER_PRESET,
   SPV_ABAP_PERMISSIONS,
-  USER_ROLE_LOCKED_PERMISSIONS,
   type PermissionKey
 } from "../../shared/permissions.js";
 
-const USER_DISALLOWED_PERMISSIONS = [
-  ...new Set([
-    ...USER_ROLE_LOCKED_PERMISSIONS,
-    ...PERMISSION_CATALOG.filter((d) => "adminOnly" in d && d.adminOnly).map((d) => d.key),
-    "master_data.view",
-    "settings.general",
-    "settings.ai"
-  ])
-];
+const USER_DISALLOWED_PERMISSIONS: PermissionKey[] = PERMISSION_CATALOG
+  .filter((d) => "adminOnly" in d && d.adminOnly)
+  .map((d) => d.key);
 
 export type OidcTokenProvider = {
   getAccessToken: (forceRefresh?: boolean) => Promise<string | null>;
@@ -644,36 +637,13 @@ export async function syncOidcUser(
       );
       userRow = updateRes.rows[0];
 
-      if (effectiveRole === "ADMIN") {
-        await client.query(
-          `INSERT INTO app_user_permissions (user_id, permission_key)
-           VALUES ($1, 'transport.create'), ($1, 'transport.release'), ($1, 'issue.cr_references'), ($1, 'issue.glpi_references'), ($1, 'issue.view')
-           ON CONFLICT (user_id, permission_key) DO NOTHING`,
-          [userRow.id]
-        );
-      } else {
+      if (effectiveRole !== "ADMIN") {
         await client.query(
           `DELETE FROM app_user_permissions
             WHERE user_id = $1
               AND permission_key = ANY($2::text[])`,
           [userRow.id, USER_DISALLOWED_PERMISSIONS]
         );
-        if (isSpvAbap) {
-          const spvGrants = normalizePermissions(SPV_ABAP_PERMISSIONS, "USER");
-          await client.query(
-            `INSERT INTO app_user_permissions (user_id, permission_key)
-             SELECT $1, unnest($2::text[])
-             ON CONFLICT (user_id, permission_key) DO NOTHING`,
-            [userRow.id, spvGrants]
-          );
-        } else if (String(existing.oidc_position || "").toUpperCase().includes("SPV SAP ABAP")) {
-          await client.query(
-            `DELETE FROM app_user_permissions
-              WHERE user_id = $1
-                AND permission_key = ANY($2::text[])`,
-            [userRow.id, [...SPV_ABAP_PERMISSIONS]]
-          );
-        }
       }
     }
 

@@ -22,9 +22,10 @@ test("navigation honors explicit grants, including independent transport actions
   assert.equal(firstAccessibleView(user("USER", [])), null);
 });
 
-test("regular users cannot use admin-only grants while explicit Issue reference grants work for USER", () => {
+test("regular users cannot use admin-only grants while explicit feature grants work for USER", () => {
+  assert.equal(can(user("USER", ["users.view"]), "users.view"), false);
   assert.equal(can(user("USER", ["users.manage"]), "users.manage"), false);
-  assert.equal(can(user("USER", ["master_data.modules"]), "master_data.modules"), false);
+  assert.equal(can(user("USER", ["master_data.modules"]), "master_data.modules"), true);
   assert.equal(can(user("USER", ["issue.cr_references"]), "issue.cr_references"), true);
   assert.equal(can(user("USER", ["issue.glpi_references"]), "issue.glpi_references"), true);
   assert.equal(can(user("ADMIN", ["issue.cr_references"]), "issue.cr_references"), true);
@@ -47,7 +48,7 @@ test("permission editor renders independent Issue and transport checkboxes", () 
   assert.match(html, /checked=""/);
 });
 
-test("checkboxes keep grants independent, disable ADMIN-only grants for USER, and allow CR/reference grants", () => {
+test("checkboxes keep grants independent, disable only User Management grants for USER, and allow all feature grants", () => {
   const html = renderToStaticMarkup(
     <UserPermissionsPanel
       role="USER"
@@ -60,8 +61,17 @@ test("checkboxes keep grants independent, disable ADMIN-only grants for USER, an
   assert.deepEqual(checkedKeys, ["transport.create", "issue.helpdesk_references"]);
   assert.match(html, /data-permission="users\.view"[^>]*disabled=""/);
   assert.match(html, /data-permission="users\.manage"[^>]*disabled=""/);
-  assert.match(html, /data-permission="master_data\.modules"[^>]*disabled=""/);
-  for (const key of ["issue\\.cr_references", "issue\\.glpi_references", "transport\\.create", "transport\\.release"]) {
+  for (const key of [
+    "master_data\\.modules",
+    "master_data\\.people",
+    "transport\\.sync",
+    "settings\\.templates",
+    "settings\\.target_systems",
+    "issue\\.cr_references",
+    "issue\\.glpi_references",
+    "transport\\.create",
+    "transport\\.release"
+  ]) {
     assert.doesNotMatch(html, new RegExp(`data-permission="${key}"[^>]*disabled=""`));
   }
 });

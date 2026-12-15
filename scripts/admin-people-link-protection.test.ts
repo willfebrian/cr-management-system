@@ -20,7 +20,7 @@ class ScriptedDatabase {
   }
 }
 
-test("rejects person deletion by a non-admin account", async () => {
+test("rejects person deletion without master_data.people permission", async () => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -48,7 +48,10 @@ test("rejects person deletion by a non-admin account", async () => {
     });
 
     assert.equal(response.status, 403);
-    assert.deepEqual(await response.json(), { message: "Administrator access required" });
+    assert.deepEqual(await response.json(), {
+      code: "PERMISSION_DENIED",
+      message: "You do not have permission to perform this action."
+    });
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

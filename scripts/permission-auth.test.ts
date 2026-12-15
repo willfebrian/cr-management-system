@@ -47,7 +47,7 @@ test("permission guard rejects unauthenticated request", () => {
 });
 
 test("admin-only permission rejects stale grant on a USER", () => {
-  for (const key of ["users.manage", "master_data.modules"] as const) {
+  for (const key of ["users.view", "users.manage"] as const) {
     let status = 0;
     requirePermission(key)({ authUser: { ...row, permissions: [key] } } as never, {
       status(code: number) { status = code; return this; }, json() { return this; }
@@ -56,8 +56,8 @@ test("admin-only permission rejects stale grant on a USER", () => {
   }
 });
 
-test("issue reference grants allow granted USER and reject ungranted USER", () => {
-  for (const key of ["issue.cr_references", "issue.glpi_references"] as const) {
+test("feature and issue reference grants allow granted USER and reject ungranted USER", () => {
+  for (const key of ["issue.cr_references", "issue.glpi_references", "master_data.modules"] as const) {
     let allowed = false;
     requirePermission(key)({ authUser: { ...row, permissions: [key] } } as never, {} as never, () => { allowed = true; });
     assert.equal(allowed, true);
