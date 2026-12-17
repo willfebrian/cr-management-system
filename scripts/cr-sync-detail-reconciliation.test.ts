@@ -54,14 +54,19 @@ test("incremental sync refreshes a parent when only its child task changed in th
   ]);
 });
 
-test("monitoring accepts only TRSTDEV and rejects all-owner or other-owner overrides", () => {
-  assert.equal(syncRunner.resolveMonitoringOwner(), "TRSTDEV");
+test("monitoring supports all owners by default and optional explicit owner filters", () => {
+  for (const owner of [undefined, "", "  ", "*", "ALL", " all "]) {
+    assert.equal(syncRunner.resolveMonitoringOwner(owner), "*");
+  }
   assert.equal(syncRunner.resolveMonitoringOwner(" trstdev "), "TRSTDEV");
-  assert.throws(() => syncRunner.resolveMonitoringOwner("*"), /restricted/);
-  assert.throws(() => syncRunner.resolveMonitoringOwner("OTHER_USER"), /restricted/);
-  const rows = syncRunner.resolveScopedParentRequests([
+  assert.equal(syncRunner.resolveMonitoringOwner(" other_user "), "OTHER_USER");
+  const rows = [
     { trkorr: "A", owner: "TRSTDEV", statusGroup: "outstanding" },
     { trkorr: "B", owner: "OTHER_USER", statusGroup: "outstanding" }
-  ], "TRSTDEV");
-  assert.deepEqual(rows.map(row => row.trkorr), ["A"]);
+  ];
+  for (const owner of ["*", "ALL", ""]) {
+    assert.deepEqual(syncRunner.resolveScopedParentRequests(rows, owner).map(row => row.trkorr), ["A", "B"]);
+  }
+  assert.deepEqual(syncRunner.resolveScopedParentRequests(rows, "TRSTDEV").map(row => row.trkorr), ["A"]);
+  assert.deepEqual(syncRunner.resolveScopedParentRequests(rows, " other_user ").map(row => row.trkorr), ["B"]);
 });

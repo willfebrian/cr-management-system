@@ -1082,10 +1082,9 @@ export async function upsertCrHeader(header: CrHeader, sapSystemCode: string, sy
         CASE WHEN $7 = 'released' AND NULLIF($11, '') IS NOT NULL THEN (to_date(NULLIF($11, ''), 'YYYYMMDD')::text || ' ' || COALESCE(to_timestamp(NULLIF($12, ''), 'HH24MISS')::time::text, '00:00:00') || '+07')::timestamptz ELSE NULL END,
         CASE WHEN $7 = 'released' AND NULLIF($11, '') IS NOT NULL THEN 'sap_e070_released' ELSE NULL END,
         now(),
-        CASE WHEN NULLIF($3, '') IS NULL THEN (SELECT id FROM module_master WHERE module_group = 'SAP' AND code = cr_module_code($4) LIMIT 1) ELSE NULL END
+        NULL
       )
       ON CONFLICT (sap_system_code, trkorr) DO UPDATE SET
-        module_id = COALESCE(cr_requests.module_id, EXCLUDED.module_id),
         parent_request = EXCLUDED.parent_request,
         description = EXCLUDED.description,
         function_code = EXCLUDED.function_code,

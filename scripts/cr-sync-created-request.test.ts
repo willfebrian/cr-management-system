@@ -42,3 +42,22 @@ test("syncs only the newly created request, its child task, and its objects into
   assert.deepEqual(snapshots, ["TRDK999003", "TRDK999004"]);
   assert.deepEqual(finished, [[71, "success", null, 1]]);
 });
+
+test("all-owner created-request sync accepts a parent owned by another SAP user", async () => {
+  const persisted: string[] = [];
+  const result = await syncCreatedTransportRequest("TRDK999005", "DEV", {
+    getSystem: () => ({ code: "DEV", server: "SAP_DEV_AIX", owner: "*", days: 30, enabled: true }),
+    createSyncRun: async input => { assert.equal(input.scopeOwner, "*"); return 72; },
+    readCrDetail: async () => ({
+      ok: true, server: "SAP_DEV_AIX", trkorr: "TRDK999005",
+      header: { trkorr: "TRDK999005", statusGroup: "outstanding", owner: "OTHER_USER" },
+      tasks: [], objectGroups: [], counts: { taskCount: 0, objectCount: 0, keyCount: 0 }
+    }),
+    upsertCrHeader: async header => { persisted.push(header.owner!); },
+    insertCrStatusSnapshot: async () => {},
+    replaceCrObjects: async () => {},
+    finishSyncRun: async () => {}
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(persisted, ["OTHER_USER"]);
+});

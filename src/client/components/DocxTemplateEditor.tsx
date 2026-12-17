@@ -2,18 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, FileText, Loader2, Save, Search, Tags, X } from "lucide-react";
 import { DocxEditor, type DocxEditorRef } from "@docx-editor.dev/react";
 import "@docx-editor.dev/react/styles.css";
-import { downloadDocxTemplateUrl, uploadDocxTemplate } from "../api";
+import { DocxTemplateDialog } from "./settings/DocxTemplateDialog";
+import { downloadDocxTemplateUrl, docxVersionDownloadUrl } from "../api";
 
 export type DocxTemplateType = "single" | "project" | "user";
 
 type DocxTemplateEditorProps = {
   type: DocxTemplateType;
   onClose: () => void;
-  onSaved: (message: string) => void;
+  sourceVersionId?: number;
+  sourceVersionLabel?: string;
+  onSaveFile: (file: File) => void;
   onError: (message: string) => void;
 };
 
-const TEMPLATE_CONFIG: Record<DocxTemplateType, { title: string; filename: string; groups: Array<{ label: string; tags: string[] }> }> = {
+export const TEMPLATE_CONFIG: Record<DocxTemplateType, { title: string; filename: string; groups: Array<{ label: string; tags: string[] }> }> = {
   single: {
     title: "Single Issue CR Transport Form",
     filename: "cr_transport.docx",
@@ -41,21 +44,23 @@ const TEMPLATE_CONFIG: Record<DocxTemplateType, { title: string; filename: strin
   }
 };
 
-export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemplateEditorProps) {
+export function DocxTemplateEditor({ type, sourceVersionId, sourceVersionLabel, onClose, onSaveFile, onError }: DocxTemplateEditorProps) {
   const editorRef = useRef<DocxEditorRef>(null);
   const [documentBytes, setDocumentBytes] = useState<Uint8Array | null>(null);
   const [loadingError, setLoadingError] = useState("");
   const [query, setQuery] = useState("");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [closeRequested, setCloseRequested] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const config = TEMPLATE_CONFIG[type];
 
   useEffect(() => {
     let active = true;
     document.body.classList.add("docx-template-editor-open");
-    fetch(downloadDocxTemplateUrl(type), { credentials: "include" })
+    fetch(sourceVersionId ? docxVersionDownloadUrl(type, sourceVersionId) : downloadDocxTemplateUrl(type), { credentials: "include" })
       .then(async (response) => {
-        if (!response.ok) throw new Error("Failed to load the active Word template.");
+        if (!response.ok) throw new Error("Failed to load the selected Word template.");
         return new Uint8Array(await response.arrayBuffer());
       })
       .then((bytes) => { if (active) setDocumentBytes(bytes); })
@@ -64,7 +69,7 @@ export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemp
       active = false;
       document.body.classList.remove("docx-template-editor-open");
     };
-  }, [type]);
+  }, [type, sourceVersionId]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -85,7 +90,8 @@ export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemp
   }, [config, query]);
 
   function requestClose() {
-    if (dirty && !window.confirm("You have unsaved template changes. Close the editor and discard them?")) return;
+    if (saving) return;
+    if (dirty) { setCloseRequested(true); return; }
     onClose();
   }
 
@@ -100,17 +106,19 @@ export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemp
   }
 
   async function saveTemplate() {
+    if (saving) return;
     try {
+      setSaveError("");
       setSaving(true);
       const buffer = await editorRef.current?.save();
       if (!buffer) throw new Error("The edited document is not ready to save.");
       const file = new File([buffer], config.filename, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
-      const response = await uploadDocxTemplate(type, file);
-      setDirty(false);
-      onSaved(response.message || "Word template saved successfully.");
-      onClose();
+      onSaveFile(file);
+      setCloseRequested(false);
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error));
+      const message=error instanceof Error ? error.message : String(error);
+      setSaveError(message);
+      onError(message);
     } finally {
       setSaving(false);
     }
@@ -122,14 +130,15 @@ export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemp
         <div className="docx-template-editor-heading">
           <button type="button" className="docx-editor-icon-button" onClick={requestClose} aria-label="Back to Settings"><ArrowLeft size={19} /></button>
           <span className="docx-template-editor-file-icon"><FileText size={20} /></span>
-          <div><h2>{config.title}</h2><p>Edit the document and insert available tags at the cursor position.</p></div>
+          <div><h2>{config.title}</h2><p>{sourceVersionLabel ? `Editing ${sourceVersionLabel}. ` : ""}Edits will be saved as a new version.</p></div>
         </div>
         <div className="docx-template-editor-actions">
-          <span className={`docx-template-save-status${dirty ? " is-dirty" : ""}`}>{dirty ? "Unsaved changes" : "All changes saved"}</span>
+          <span className={`docx-template-save-status${dirty ? " is-dirty" : ""}`}>{dirty ? "Unsaved changes" : "Ready to edit"}</span>
           <button type="button" className="docx-editor-secondary-button" onClick={requestClose} disabled={saving}><X size={16} /> Cancel</button>
-          <button type="button" className="docx-editor-primary-button" onClick={saveTemplate} disabled={saving || !documentBytes || !!loadingError}>{saving ? <Loader2 className="spin" size={16} /> : <Save size={16} />} {saving ? "Saving..." : "Save Template"}</button>
+          <button type="button" className="docx-editor-primary-button" onClick={saveTemplate} disabled={saving || !documentBytes || !!loadingError}>{saving ? <Loader2 className="spin" size={16} /> : <Save size={16} />} {saving ? "Saving..." : "Continue as New Version"}</button>
         </div>
       </header>
+      {saveError&&<p className="docx-version-error" role="alert">{saveError}</p>}
       <div className="docx-template-editor-layout">
         <aside className="docx-template-tag-panel">
           <div className="docx-template-tag-heading"><Tags size={18} /><div><strong>Available Tags</strong><span>Click a tag to insert it.</span></div></div>
@@ -145,6 +154,10 @@ export function DocxTemplateEditor({ type, onClose, onSaved, onError }: DocxTemp
           {documentBytes ? <DocxEditor ref={editorRef} document={documentBytes} mode="edit" title={config.filename} colorMode="light" navigation={false} onChange={() => setDirty(true)} onSave={() => void saveTemplate()} /> : null}
         </main>
       </div>
+      {closeRequested&&<DocxTemplateDialog title="Save template changes?" busy={saving} onClose={()=>setCloseRequested(false)}>
+        <p>You have unsaved changes to {sourceVersionLabel||"this template"}. Save them as a new version or discard them before closing.</p>
+        <footer><button type="button" disabled={saving} onClick={()=>setCloseRequested(false)}>Keep Editing</button><button type="button" className="danger" disabled={saving} onClick={onClose}>Discard Changes</button><button type="button" className="primary" disabled={saving||!documentBytes||!!loadingError} onClick={()=>void saveTemplate()}>Save as New Version</button></footer>
+      </DocxTemplateDialog>}
     </div>
   );
 }

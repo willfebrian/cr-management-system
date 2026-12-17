@@ -6,7 +6,7 @@ Web application for SAP Change Request management.
 
 - Primary CR source: SAP DEV AIX, configured as `DEV`.
 - Additional lifecycle systems: `QA` and `PRD`.
-- CR monitoring is restricted to TRSTDEV. Module columns and stored assignments are retained; automatic classification is suspended.
+- CR monitoring includes all SAP owners by default. Optional owner filters remain available. Module columns and stored assignments are retained; automatic classification is suspended.
 - Database: PostgreSQL schema from `PGSCHEMA`, default `cr_management`.
 
 Set `PGSCHEMA=cr_management_dev` in `.env` and restart the backend to use the development schema in the same database. All application reads and writes, including transport release tracking, follow this setting. The backend checks schema availability before listening and does not fall back to `public`. `DATABASE_URL`, when configured, takes precedence over the separate database connection fields; `PGSCHEMA` still selects the application schema.
@@ -44,15 +44,15 @@ Changing `PGSCHEMA` does not change SAP destinations or disable SAP synchronizat
    SAP_CR_DEFAULT_SYSTEM=DEV
 
    SAP_CR_DEV_SERVER=SAP_DEV_AIX
-   SAP_CR_DEV_OWNER=TRSTDEV
+   SAP_CR_DEV_OWNER=*
    SAP_CR_DEV_ENABLED=true
 
    SAP_CR_QA_SERVER=SAP_QA
-   SAP_CR_QA_OWNER=TRSTDEV
+   SAP_CR_QA_OWNER=*
    SAP_CR_QA_ENABLED=true
 
    SAP_CR_PRD_SERVER=SAP_PRD
-   SAP_CR_PRD_OWNER=TRSTDEV
+   SAP_CR_PRD_OWNER=*
    SAP_CR_PRD_ENABLED=true
    ```
 
@@ -200,10 +200,24 @@ npm run sap:refresh-transport-logs
 - `GET /api/cr/:trkorr`
 - `POST /api/sync/cr`
 
-### Current support-workspace CR scope (2026-11-06)
+### Current support-workspace CR scope (2026-12-17)
 
-This workspace monitors only SAP owner TRSTDEV. List, dashboard, exports, direct CR monitoring lookup, Issue CR search, and sync use that scope. Previously cached CRs from other owners are retained in SQL but excluded from this workspace's monitoring; no shared database data has been deleted.
+This workspace monitors all SAP owners by default. Set SAP_CR_<SYSTEM>_OWNER=* for all-owner synchronization, or set a specific owner to narrow synchronization for that system. Empty, wildcard and ALL monitoring scopes select all owners. List and export owner filters remain available; existing permissions and module access rules still apply. Shared cached records are retained.
 
 The Module column, nullable module_id relation, index, existing values, API fields and filter remain available. Automatic prefix classification is suspended pending new rules: new records have no module; sync preserves an existing module. The historical classification function/migration remains for compatibility, but sync does not invoke it and the legacy backfill script refuses --apply.
 
-The independent copy at D:\Discovery AI\cr-management-system-for-functional preserves the earlier all-owner/classification implementation. Its handoff describes that copied state. Do not apply those earlier scope settings back to this support workspace.
+The independent copy at D:\Discovery AI\cr-management-system-for-functional remains separate. Opening owner scope in this workspace does not reactivate automatic Module classification or change that copy.
+
+## Word template versions
+
+Settings > Word Document Template Management provides version management for Single Issue CR Transport, Project Group CR Transport and CR User Form. Uploads and edits create immutable versions; file content is retained in PostgreSQL with a checksum. Include these tables in database backups.
+
+The first successful generation selects the enabled, non-deleted version with the latest effective date at or before the Issue's `create_issue_date` (falling back to `created_at`). Project Group uses the Project's `created_at`. Selection and assignment commit together after rendering succeeds. Each document kind has its own assignment. Reprints keep the assigned template version, including after schedule changes, disabling or soft deletion. Issue data is read again; document bytes are not archived.
+
+System Default is snapshotted into the database and cannot be edited or deleted; use Edit as New to create a custom version. When no custom version matches, the first generation saves this default version too. Duplicate effective dates among non-deleted versions are rejected. Effective dates in Settings use Asia/Jakarta (WIB).
+
+Apply `npm run db:schema` before starting the updated backend. For an existing schema where only this feature should be migrated, run `npm run db:migrate-docx-versions`. On the first startup or template request, the backend snapshots each bundled default and imports any existing custom file from `uploads/templates/` as v1, effective from 1900-01-01. Original files are retained. Previously generated documents have no historical assignment; their first generation after this update establishes the saved version. Run the migration and initial startup in the environment containing the legacy uploads before retiring that environment.
+
+Manage Versions shows Enabled, Disabled and Deleted versions, Issue/Project date coverage, and saved-document usage. Deleted versions can be shown for audit and downloaded; retained files support reprints. Deleting an Issue or Project removes its assignment along with that entity, while template versions remain. Editing a creation date after generation does not change its saved version. Version mutations require `settings.templates`; document generation keeps its existing permissions.
+
+Uploads accept DOCX files up to 8 MB (12 MB encoded request limit). The deployment proxy permits 12 MB requests. Run `npm run test:templates` for policy and rendering tests. Set `DOCX_TEST_DB=true` to also run the isolated PostgreSQL integration test; it creates and removes a random `docx_test_*` fixture schema without modifying application data.

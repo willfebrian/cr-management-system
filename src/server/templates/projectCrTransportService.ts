@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { withDocumentTemplate } from "./docxVersionService.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CrDetail, IssueDetail } from "../../shared/types.js";
@@ -129,18 +130,18 @@ export async function buildProjectCrTransportDocument(projectId: number) {
     throw new ProjectCrTransportReadinessError(result.readiness);
   }
   const pattern = await getAppSetting("filename_pattern_project_cr_transport", "CR Transport Project {PROJECT_KEY}.docx");
-  return buildProjectCrTransportDocumentFromModel(result.model, undefined, pattern);
+  return withDocumentTemplate("project", projectId, async content => buildProjectCrTransportDocumentFromModel(result.model, content, pattern));
 }
 
 export function buildProjectCrTransportDocumentFromModel(
   model: ProjectCrTransportModel,
-  templatePath?: string,
+  templatePath?: string | Buffer,
   pattern = "CR Transport Project {PROJECT_KEY}.docx"
 ) {
   const customPath = path.join(projectRoot, "uploads", "templates", "project_cr_transport_custom.docx");
   const activeTemplatePath = templatePath || (fs.existsSync(customPath) ? customPath : path.join(projectRoot, "templates", "cr_transport_project", "cr_transport_project.docx"));
 
-  if (!fs.existsSync(activeTemplatePath)) throw new Error(`Template file was not found: ${activeTemplatePath}`);
+  if (!Buffer.isBuffer(activeTemplatePath) && !fs.existsSync(activeTemplatePath)) throw new Error(`Template file was not found: ${activeTemplatePath}`);
   const entries = readZipEntries(activeTemplatePath);
   const document = entries.find((entry) => entry.name === "word/document.xml");
   if (!document) throw new Error("Project CR Transport template is missing word/document.xml.");

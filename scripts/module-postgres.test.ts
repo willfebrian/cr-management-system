@@ -33,7 +33,7 @@ test('isolated PostgreSQL schema verifies migration, Issue reads, atomic saves, 
    const modules=await catalog.listModules();const mm=modules.find(m=>m.code==='MM')!;const olap=modules.find(m=>m.code==='OLAP')!;
    const created=await catalog.createModule({group:'NON-SAP',code:' test ',name:'Test module',isActive:true},actor);assert.equal(created.code,'TEST');
    await catalog.updateModule(created.id,{group:'NON-SAP',code:'TEST',name:'Edited',isActive:false},actor);
-   let detail=await issues.saveIssue({issueName:'Mixed classification',moduleIds:[mm.id,olap.id,mm.id]},actor);
+   let detail=await issues.saveIssue({issueName:'Mixed classification',counterModuleCode:'MM',moduleIds:[mm.id,olap.id,mm.id]},actor);
    const id=Number(detail.issue!.id);assert.deepEqual(detail.issue!.modules.map((m:any)=>Number(m.id)).sort((a:number,b:number)=>a-b),[mm.id,olap.id].sort((a,b)=>a-b));
    detail=await issues.saveIssue({id,issueNo:detail.issue!.issue_no,issueName:'Legacy edit'},actor);assert.equal(detail.issue!.modules.length,2);
    const filtered=await issues.listIssues({moduleIds:[mm.id,olap.id],pageSize:1});assert.equal(filtered.total,1);assert.equal(filtered.rows.length,1);

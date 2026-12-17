@@ -2,12 +2,12 @@ import {ModuleMasterPanel} from "../components/modules/ModuleMasterPanel";
 import { useEffect, useState, useRef } from "react";
 import type { PermissionKey } from "../../shared/permissions";
 import { settingPermission } from "../../server/admin/settingsPermissionPolicy";
-import { fetchAdminPeople, fetchAdminSettings, updateAdminPerson, updateAdminSettings, createAdminPerson, deleteAdminPerson, fetchGroupEmails, createGroupEmail, updateGroupEmail, deleteGroupEmail, fetchSapSystems, createSapSystem, updateSapSystem, deleteSapSystem, testSapSystemConnection, testAiConnection, testMcpEmailConnection, fetchDocxTemplatesInfo, uploadDocxTemplate, resetDocxTemplate, downloadDocxTemplateUrl, type AdminPersonRow, type GroupEmailRow, type SapSystemRow, type DocxTemplatesInfo } from "../api";
+import { fetchAdminPeople, fetchAdminSettings, updateAdminPerson, updateAdminSettings, createAdminPerson, deleteAdminPerson, fetchGroupEmails, createGroupEmail, updateGroupEmail, deleteGroupEmail, fetchSapSystems, createSapSystem, updateSapSystem, deleteSapSystem, testSapSystemConnection, testAiConnection, testMcpEmailConnection, type AdminPersonRow, type GroupEmailRow, type SapSystemRow } from "../api";
 import { Check, Loader2, Save, X, Trash2, CheckCircle2, XCircle, AlertTriangle, Mail, Palette, Type, Sliders, User, Database, LayoutGrid, Server, Eye, EyeOff, Plus, Edit2, Activity, ShieldCheck, Radio, FileCode2, FileText, Upload, Download, RotateCcw, FileCheck, Zap, Globe, Cpu } from "lucide-react";
 import { STATUS_COLOR_CONFIGS, STATUS_COLOR_GROUP_ORDER, applyCustomStatusColors } from "../utils/tagColors";
 import { applyCustomFontSize, getActiveAppearanceKey } from "../utils/fontSize";
 import { TableDataLoader } from "../components/InteractiveLoaders";
-import { DocxTemplateEditor, type DocxTemplateType } from "../components/DocxTemplateEditor";
+import { DocxTemplateManagement } from "../components/settings/DocxTemplateManagement";
 import { McpEmailSettingsCard, validateMcpEmailConfigJson, type McpConnectionStatus } from "../components/settings/McpEmailSettingsCard";
 
 interface MasterDataWorkspaceProps {
@@ -211,50 +211,6 @@ Regards,
   const [deleteConfirmGroup, setDeleteConfirmGroup] = useState<GroupEmailRow | null>(null);
 
   const [activePatternField, setActivePatternField] = useState<"single" | "project" | "user">("single");
-  const [docxInfo, setDocxInfo] = useState<DocxTemplatesInfo | null>(null);
-  const [docxUploading, setDocxUploading] = useState<"" | "single" | "project" | "user">("");
-  const [editingDocxTemplate, setEditingDocxTemplate] = useState<DocxTemplateType | null>(null);
-
-  function loadDocxInfo() {
-    fetchDocxTemplatesInfo()
-      .then(setDocxInfo)
-      .catch(() => setDocxInfo(null));
-  }
-
-  async function handleUploadDocx(type: "single" | "project" | "user", file: File) {
-    if (!file.name.toLowerCase().endsWith(".docx")) {
-      showToast("error", "Only Microsoft Word .docx template files are supported!");
-      return;
-    }
-    try {
-      setDocxUploading(type);
-      const res = await uploadDocxTemplate(type, file);
-      showToast("success", res.message || "Word template uploaded successfully!");
-      loadDocxInfo();
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
-    } finally {
-      setDocxUploading("");
-    }
-  }
-
-  async function handleResetDocx(type: "single" | "project" | "user") {
-    const nameMap = { single: "Single Issue", project: "Project Group", user: "CR User Form" };
-    if (!window.confirm(`Are you sure you want to reset the ${nameMap[type]} Word template to default?`)) {
-      return;
-    }
-    try {
-      setDocxUploading(type);
-      const res = await resetDocxTemplate(type);
-      showToast("success", res.message || "Template reset to default!");
-      loadDocxInfo();
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : String(err));
-    } finally {
-      setDocxUploading("");
-    }
-  }
-
   function renderPatternPreview(pattern: string, isProject = false) {
     if (!pattern || !pattern.trim()) return "(empty pattern)";
     const sampleTokens: Record<string, string> = isProject
@@ -360,11 +316,7 @@ Regards,
       .finally(() => setLoading(false));
   }, [isAdmin, mode, permissions?.join(",")]);
 
-  useEffect(() => {
-    if (activeTab === "general_settings") {
-      loadDocxInfo();
-    }
-  }, [activeTab]);
+
 
   async function handleSaveServer(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -798,18 +750,6 @@ Regards,
 
   return (
     <div className="master-data-workspace">
-      {editingDocxTemplate ? (
-        <DocxTemplateEditor
-          type={editingDocxTemplate}
-          onClose={() => setEditingDocxTemplate(null)}
-          onSaved={(message) => {
-            showToast("success", message);
-            loadDocxInfo();
-          }}
-          onError={(message) => showToast("error", message)}
-        />
-      ) : null}
-
       {activeTab === "modules" && allowedTab("modules") && <ModuleMasterPanel canManage={has("master_data.modules")} />}
       {activeTab === "people" && allowedTab("people") && (
         <div className="people-tab" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -2210,222 +2150,7 @@ Regards,
                 </div>
               </div>
 
-              {/* Word Document Template Management (.docx) */}
-              <div style={{ marginTop: "1.5rem", paddingTop: "1.5rem", borderTop: "1px solid var(--color-border, #e5e7eb)" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "1rem" }}>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: "1rem", color: "var(--color-text-heading, #111827)", display: "flex", alignItems: "center", gap: "8px" }}>
-                      <FileCheck size={18} style={{ color: "var(--color-primary, #0f766e)" }} /> Word Document Template Management (.docx)
-                    </h4>
-                    <p style={{ color: "var(--color-text-muted, #6b7280)", margin: "4px 0 0 0", fontSize: "0.85rem" }}>
-                      Upload or download custom Microsoft Word (.docx) templates for CR Transport single issue forms and project group forms.
-                    </p>
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1rem" }}>
-                  {/* Single Issue Template */}
-                  <div style={{ background: "var(--color-bg-subtle, #f8fafc)", padding: "1.25rem", borderRadius: "8px", border: "1px solid var(--color-border, #e2e8f0)", display: "flex", flexDirection: "column", gap: "1rem" }}>
-                    <div style={{ minHeight: "125px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                          <strong style={{ fontSize: "0.9rem", color: "var(--color-text-heading, #1e293b)" }}>Single Issue CR Transport Form</strong>
-                          <span style={{ fontSize: "0.75rem", padding: "2px 8px", borderRadius: "12px", background: docxInfo?.single?.isCustom ? "#fef3c7" : "#e0f2fe", color: docxInfo?.single?.isCustom ? "#92400e" : "#0369a1", fontWeight: "600" }}>
-                            {docxInfo?.single?.isCustom ? "★ Custom Upload" : "● System Default"}
-                          </span>
-                        </div>
-                        <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted, #64748b)", margin: 0 }}>
-                          Template file: <code>cr_transport.docx</code> ({docxInfo?.single?.sizeBytes ? `${Math.round(docxInfo.single.sizeBytes / 1024)} KB` : "45 KB"})
-                        </p>
-                      </div>
-
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        <a
-                          href={downloadDocxTemplateUrl("single")}
-                          download="cr_transport.docx"
-                          style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid var(--color-border, #cbd5e1)", background: "var(--color-bg-elevated, #ffffff)", color: "var(--color-text, #334155)", fontSize: "0.8rem", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                        >
-                          <Download size={14} /> Download (.docx)
-                        </a>
-
-                        <label style={{ padding: "6px 12px", borderRadius: "6px", border: "none", background: "var(--color-primary, #0f766e)", color: "#ffffff", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <Upload size={14} /> {docxUploading === "single" ? "Uploading..." : "Upload New (.docx)"}
-                          <input
-                            type="file"
-                            accept=".docx"
-                            disabled={!!docxUploading}
-                            style={{ display: "none" }}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleUploadDocx("single", file);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-
-                        <button type="button" className="docx-template-card-edit-button" onClick={() => setEditingDocxTemplate("single")} disabled={!!docxUploading}>
-                          <Edit2 size={14} /> Edit Template
-                        </button>
-
-                        {docxInfo?.single?.isCustom ? (
-                          <button
-                            type="button"
-                            onClick={() => handleResetDocx("single")}
-                            disabled={!!docxUploading}
-                            style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid #fca5a5", background: "#fef2f2", color: "#991b1b", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                          >
-                            <RotateCcw size={14} /> Reset
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {/* Dedicated Supported Tags for Single Issue */}
-                    <div style={{ paddingTop: "0.75rem", borderTop: "1px border-dashed var(--color-border, #cbd5e1)", fontSize: "0.75rem" }}>
-                      <strong style={{ color: "var(--color-primary, #0f766e)", display: "block", marginBottom: "4px" }}>💡 Supported Tags:</strong>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        {["[Fullname Requester]", "[CR Helpdesk]", "[Fullname ABAPer]", "[PRD Date]", "[CR SAP]", "[CR SAP Description]", "[Problem]", "[Impact]", "[Classification 1]", "[Classification 2]", "[Classification n]", "[Nickname QA Transporter]", "[QA Transported Date]", "[Nickname QA Tester]", "[QA Tested Date]", "[Nickname QA Evaluator]", "[QA Evaluated Date]", "[Nickname Approval]", "[Approval Date]", "[Nickname PRD Transporter]", "[PRD Transported Date]"].map((t) => (
-                          <code key={t} style={{ background: "var(--color-bg-elevated, #ffffff)", padding: "1px 5px", borderRadius: "4px", border: "1px solid var(--color-border, #cbd5e1)", color: "var(--color-primary, #0f766e)" }}>{t}</code>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Project Group Template */}
-                  <div style={{ background: "var(--color-bg-subtle, #f8fafc)", padding: "1.25rem", borderRadius: "8px", border: "1px solid var(--color-border, #e2e8f0)", display: "flex", flexDirection: "column", gap: "1rem" }}>
-                    <div style={{ minHeight: "125px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                          <strong style={{ fontSize: "0.9rem", color: "var(--color-text-heading, #1e293b)" }}>Project Group CR Transport Form</strong>
-                          <span style={{ fontSize: "0.75rem", padding: "2px 8px", borderRadius: "12px", background: docxInfo?.project?.isCustom ? "#fef3c7" : "#e0f2fe", color: docxInfo?.project?.isCustom ? "#92400e" : "#0369a1", fontWeight: "600" }}>
-                            {docxInfo?.project?.isCustom ? "★ Custom Upload" : "● System Default"}
-                          </span>
-                        </div>
-                        <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted, #64748b)", margin: 0 }}>
-                          Template file: <code>cr_transport_project.docx</code> ({docxInfo?.project?.sizeBytes ? `${Math.round(docxInfo.project.sizeBytes / 1024)} KB` : "44 KB"})
-                        </p>
-                      </div>
-
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        <a
-                          href={downloadDocxTemplateUrl("project")}
-                          download="cr_transport_project.docx"
-                          style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid var(--color-border, #cbd5e1)", background: "var(--color-bg-elevated, #ffffff)", color: "var(--color-text, #334155)", fontSize: "0.8rem", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                        >
-                          <Download size={14} /> Download (.docx)
-                        </a>
-
-                        <label style={{ padding: "6px 12px", borderRadius: "6px", border: "none", background: "var(--color-primary, #0f766e)", color: "#ffffff", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <Upload size={14} /> {docxUploading === "project" ? "Uploading..." : "Upload New (.docx)"}
-                          <input
-                            type="file"
-                            accept=".docx"
-                            disabled={!!docxUploading}
-                            style={{ display: "none" }}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleUploadDocx("project", file);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-
-                        <button type="button" className="docx-template-card-edit-button" onClick={() => setEditingDocxTemplate("project")} disabled={!!docxUploading}>
-                          <Edit2 size={14} /> Edit Template
-                        </button>
-
-                        {docxInfo?.project?.isCustom ? (
-                          <button
-                            type="button"
-                            onClick={() => handleResetDocx("project")}
-                            disabled={!!docxUploading}
-                            style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid #fca5a5", background: "#fef2f2", color: "#991b1b", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                          >
-                            <RotateCcw size={14} /> Reset
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {/* Dedicated Supported Tags for Project Group */}
-                    <div style={{ paddingTop: "0.75rem", borderTop: "1px border-dashed var(--color-border, #cbd5e1)", fontSize: "0.75rem" }}>
-                      <strong style={{ color: "var(--color-primary, #0f766e)", display: "block", marginBottom: "4px" }}>💡 Supported Tags:</strong>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        {["{PROJECT_KEY}", "{PROJECT_NAME}", "{TARGET_SYSTEM}", "{TOTAL_ISSUES}", "{TOTAL_CRS}", "{DATE}", "{REQUESTER}", "{ABAPER}"].map((t) => (
-                          <code key={t} style={{ background: "var(--color-bg-elevated, #ffffff)", padding: "1px 5px", borderRadius: "4px", border: "1px solid var(--color-border, #cbd5e1)", color: "var(--color-primary, #0f766e)" }}>{t}</code>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* CR User Form (Business Request) Template */}
-                  <div style={{ background: "var(--color-bg-subtle, #f8fafc)", padding: "1.25rem", borderRadius: "8px", border: "1px solid var(--color-border, #e2e8f0)", display: "flex", flexDirection: "column", gap: "1rem" }}>
-                    <div style={{ minHeight: "125px", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                      <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                          <strong style={{ fontSize: "0.9rem", color: "var(--color-text-heading, #1e293b)" }}>CR User Form (Business Request)</strong>
-                          <span style={{ fontSize: "0.75rem", padding: "2px 8px", borderRadius: "12px", background: docxInfo?.user?.isCustom ? "#fef3c7" : "#e0f2fe", color: docxInfo?.user?.isCustom ? "#92400e" : "#0369a1", fontWeight: "600" }}>
-                            {docxInfo?.user?.isCustom ? "★ Custom Upload" : "● System Default"}
-                          </span>
-                        </div>
-                        <p style={{ fontSize: "0.8rem", color: "var(--color-text-muted, #64748b)", margin: 0 }}>
-                          Template file: <code>cr_user.docx</code> ({docxInfo?.user?.sizeBytes ? `${Math.round(docxInfo.user.sizeBytes / 1024)} KB` : "475 KB"})
-                        </p>
-                      </div>
-
-                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        <a
-                          href={downloadDocxTemplateUrl("user")}
-                          download="cr_user.docx"
-                          style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid var(--color-border, #cbd5e1)", background: "var(--color-bg-elevated, #ffffff)", color: "var(--color-text, #334155)", fontSize: "0.8rem", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                        >
-                          <Download size={14} /> Download (.docx)
-                        </a>
-
-                        <label style={{ padding: "6px 12px", borderRadius: "6px", border: "none", background: "var(--color-primary, #0f766e)", color: "#ffffff", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                          <Upload size={14} /> {docxUploading === "user" ? "Uploading..." : "Upload New (.docx)"}
-                          <input
-                            type="file"
-                            accept=".docx"
-                            disabled={!!docxUploading}
-                            style={{ display: "none" }}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleUploadDocx("user", file);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-
-                        <button type="button" className="docx-template-card-edit-button" onClick={() => setEditingDocxTemplate("user")} disabled={!!docxUploading}>
-                          <Edit2 size={14} /> Edit Template
-                        </button>
-
-                        {docxInfo?.user?.isCustom ? (
-                          <button
-                            type="button"
-                            onClick={() => handleResetDocx("user")}
-                            disabled={!!docxUploading}
-                            style={{ padding: "6px 12px", borderRadius: "6px", border: "1px solid #fca5a5", background: "#fef2f2", color: "#991b1b", fontSize: "0.8rem", fontWeight: "600", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px" }}
-                          >
-                            <RotateCcw size={14} /> Reset
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {/* Dedicated Supported Tags for CR User Form */}
-                    <div style={{ paddingTop: "0.75rem", borderTop: "1px border-dashed var(--color-border, #cbd5e1)", fontSize: "0.75rem" }}>
-                      <strong style={{ color: "var(--color-primary, #0f766e)", display: "block", marginBottom: "4px" }}>💡 Supported Tags:</strong>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                        {["[ISSUE_NAME]", "[CR_SAP]", "[CR SAP Description]", "[MODULE]", "[Fullname Requester]", "[Department]", "[Problem]", "[Impact]", "[Explanation]", "[Fullname Examiner]", "[Fullname Evaluator]", "[Transporter]", "[Manager Requester]", "[IT Manager]", "[ESTIMATED_PERSONS]", "[ESTIMATED_DAYS]", "[Resource Estimate]", "[Effects]", "[DATE_DEV]", "[DATE_QA]", "[DATE_PRD]", "[Date]"].map((t) => (
-                          <code key={t} style={{ background: "var(--color-bg-elevated, #ffffff)", padding: "1px 5px", borderRadius: "4px", border: "1px solid var(--color-border, #cbd5e1)", color: "var(--color-primary, #0f766e)" }}>{t}</code>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              {has("settings.templates") && <DocxTemplateManagement />}
 
               {/* Custom GLPI & Email Template Editor Panel */}
               <div style={{ marginTop: "1.5rem", paddingTop: "1.5rem", borderTop: "1px solid var(--color-border, #e5e7eb)" }}>

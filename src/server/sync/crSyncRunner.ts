@@ -158,7 +158,7 @@ export async function syncCreatedTransportRequest(
 
 function resolveCreatedTransportSyncSource(sourceSystemCode: string, getSystem: typeof getSapCrSystem): CreatedTransportSyncSource {
   const code = String(sourceSystemCode || "").trim().toUpperCase();
-  if (code === "DEV_NC") return { code, server: "SAP_DEV_NC", owner: "TRSTDEV" };
+  if (code === "DEV_NC") return { code, server: "SAP_DEV_NC", owner: "*" };
   return getSystem(code);
 }
 

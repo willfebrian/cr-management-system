@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { withDocumentTemplate } from "./docxVersionService.js";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -42,36 +43,38 @@ export async function buildCrTransportDocument(issueId: number) {
   if (!primaryCr?.trkorr) throw new Error("Issue does not have CR SAP No.");
 
   const crDetail = await getCrDetailForSystem(primaryCr.trkorr, primaryCr.sap_system_code || "DEV");
-  const templatePath = crTransportTemplatePath();
-  const entries = readZipEntries(templatePath);
-  const documentEntry = entries.find((entry) => entry.name === "word/document.xml");
-  if (!documentEntry) throw new Error("CR Transport template is missing word/document.xml.");
-
-  const values = buildCrTransportValues(detail, crDetail);
-  documentEntry.data = Buffer.from(replaceCrTransportPlaceholders(documentEntry.data.toString("utf8"), values), "utf8");
-
   const pattern = await getAppSetting("filename_pattern_cr_transport", "CR Transport {ISSUE_KEY}.docx");
-  const primaryGlpi = detail.glpi.find((ticket) => ticket.is_primary)?.ticket_number || detail.glpi[0]?.ticket_number || "";
-  const tokens: Record<string, string> = {
-    ISSUE_KEY: detail.issue.issue_key || primaryCr.trkorr,
-    CR_SAP: primaryCr.trkorr,
-    GLPI_NO: primaryGlpi,
-    PROJECT_NAME: detail.issue.project_name || "",
-    REQUESTER: participantNames(detail, "requester", "nickname"),
-    ABAPER: participantNames(detail, "abaper", "nickname"),
-    DATE: new Date().toISOString().split("T")[0],
-    ENV: primaryCr.sap_system_code || "DEV"
-  };
+  return withDocumentTemplate("single", issueId, async content => {
+    const templatePath = content;
+    const entries = readZipEntries(templatePath);
+    const documentEntry = entries.find((entry) => entry.name === "word/document.xml");
+    if (!documentEntry) throw new Error("CR Transport template is missing word/document.xml.");
 
-  let formattedName = renderNamingPattern(pattern, tokens);
-  if (!formattedName.toLowerCase().endsWith(".docx")) {
-    formattedName += ".docx";
-  }
-  const filename = sanitizeFilename(formattedName);
-  return {
-    filename,
-    buffer: writeZipEntries(entries)
-  };
+    const values = buildCrTransportValues(detail, crDetail);
+    documentEntry.data = Buffer.from(replaceCrTransportPlaceholders(documentEntry.data.toString("utf8"), values), "utf8");
+
+    const primaryGlpi = detail.glpi.find((ticket) => ticket.is_primary)?.ticket_number || detail.glpi[0]?.ticket_number || "";
+    const tokens: Record<string, string> = {
+      ISSUE_KEY: detail.issue.issue_key || primaryCr.trkorr,
+      CR_SAP: primaryCr.trkorr,
+      GLPI_NO: primaryGlpi,
+      PROJECT_NAME: detail.issue.project_name || "",
+      REQUESTER: participantNames(detail, "requester", "nickname"),
+      ABAPER: participantNames(detail, "abaper", "nickname"),
+      DATE: new Date().toISOString().split("T")[0],
+      ENV: primaryCr.sap_system_code || "DEV"
+    };
+
+    let formattedName = renderNamingPattern(pattern, tokens);
+    if (!formattedName.toLowerCase().endsWith(".docx")) {
+      formattedName += ".docx";
+    }
+    const filename = sanitizeFilename(formattedName);
+    return {
+      filename,
+      buffer: writeZipEntries(entries)
+    };
+  });
 }
 
 export async function buildCrTransportBatchArchive(
@@ -139,16 +142,6 @@ function renderBatchFailures(failures: Array<{ issueId: number; message: string 
     ...failures.map((failure) => `- Issue ID ${failure.issueId}: ${failure.message}`),
     ""
   ].join("\n");
-}
-
-function crTransportTemplatePath() {
-  const customPath = path.join(projectRoot, "uploads", "templates", "cr_transport_custom.docx");
-  if (fs.existsSync(customPath)) {
-    return customPath;
-  }
-  const filePath = path.join(projectRoot, "templates", "cr_transport", "cr_transport.docx");
-  if (!fs.existsSync(filePath)) throw new Error(`Template file was not found: ${filePath}`);
-  return filePath;
 }
 
 function buildCrTransportValues(detail: IssueDetail, crDetail: CrDetail) {
@@ -490,8 +483,9 @@ function decodeXml(value: string) {
     .replace(/&apos;/g, "'");
 }
 
-export function readZipEntries(zipPath: string) {
-  const buffer = readTemplateBuffer(zipPath);
+export function readZipEntries(zipPath: string | Buffer) {
+  const buffer = Buffer.isBuffer(zipPath) ? zipPath : readTemplateBuffer(zipPath);
+  let expandedBytes = 0;
   const eocdOffset = findEndOfCentralDirectory(buffer);
   const entryCount = buffer.readUInt16LE(eocdOffset + 10);
   let offset = buffer.readUInt32LE(eocdOffset + 16);
@@ -511,8 +505,10 @@ export function readZipEntries(zipPath: string) {
     const localExtraLength = buffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
     const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
-    const data = method === 0 ? compressed : method === 8 ? zlib.inflateRawSync(compressed) : null;
+    const data = method === 0 ? compressed : method === 8 ? zlib.inflateRawSync(compressed, { maxOutputLength: 32 * 1024 * 1024 }) : null;
     if (!data) throw new Error(`Unsupported ZIP compression method ${method} for ${name}`);
+    expandedBytes += data.length;
+    if (expandedBytes > 32 * 1024 * 1024) throw new Error("DOCX expanded content exceeds 32 MB.");
     entries.push({ name, data });
     offset += 46 + fileNameLength + extraLength + commentLength;
   }
@@ -621,41 +617,33 @@ export async function buildUserCrDocument(issueId: number) {
   const primaryCr = detail.crLinks.find((link) => link.is_primary) || detail.crLinks[0];
   const crDetail = primaryCr?.trkorr ? await getCrDetailForSystem(primaryCr.trkorr, primaryCr.sap_system_code || "DEV") : { request: { description: "" }, objects: [] };
 
-  const templatePath = userCrTemplatePath();
-  const entries = readZipEntries(templatePath);
-  const documentEntry = entries.find((entry) => entry.name === "word/document.xml");
-  if (!documentEntry) throw new Error("CR User template is missing word/document.xml.");
-
-  const values = buildUserCrValues(detail, crDetail);
-  documentEntry.data = Buffer.from(replaceUserCrPlaceholders(documentEntry.data.toString("utf8"), values), "utf8");
-
   const pattern = await getAppSetting("filename_pattern_cr_user", "CR User {ISSUE_KEY}.docx");
-  const tokens: Record<string, string> = {
-    ISSUE_KEY: detail.issue.issue_key || String(issueId),
-    CR_SAP: primaryCr?.trkorr || "",
-    HELP_DESK: detail.crHelpdeskNumbers[0]?.cr_helpdesk_no || "",
-    DATE: new Date().toISOString().split("T")[0],
-    ENV: primaryCr?.sap_system_code || "DEV"
-  };
-  let formattedName = renderNamingPattern(pattern, tokens);
-  if (!formattedName.toLowerCase().endsWith(".docx")) {
-    formattedName += ".docx";
-  }
-  const filename = sanitizeFilename(formattedName);
-  return {
-    filename,
-    buffer: writeZipEntries(entries)
-  };
-}
+  return withDocumentTemplate("user", issueId, async content => {
+    const templatePath = content;
+    const entries = readZipEntries(templatePath);
+    const documentEntry = entries.find((entry) => entry.name === "word/document.xml");
+    if (!documentEntry) throw new Error("CR User template is missing word/document.xml.");
 
-function userCrTemplatePath() {
-  const customPath = path.join(projectRoot, "uploads", "templates", "cr_user_custom.docx");
-  if (fs.existsSync(customPath)) {
-    return customPath;
-  }
-  const filePath = path.join(projectRoot, "templates", "cr_user", "cr_user.docx");
-  if (!fs.existsSync(filePath)) throw new Error(`Template file was not found: ${filePath}`);
-  return filePath;
+    const values = buildUserCrValues(detail, crDetail);
+    documentEntry.data = Buffer.from(replaceUserCrPlaceholders(documentEntry.data.toString("utf8"), values), "utf8");
+
+    const tokens: Record<string, string> = {
+      ISSUE_KEY: detail.issue.issue_key || String(issueId),
+      CR_SAP: primaryCr?.trkorr || "",
+      HELP_DESK: detail.crHelpdeskNumbers[0]?.cr_helpdesk_no || "",
+      DATE: new Date().toISOString().split("T")[0],
+      ENV: primaryCr?.sap_system_code || "DEV"
+    };
+    let formattedName = renderNamingPattern(pattern, tokens);
+    if (!formattedName.toLowerCase().endsWith(".docx")) {
+      formattedName += ".docx";
+    }
+    const filename = sanitizeFilename(formattedName);
+    return {
+      filename,
+      buffer: writeZipEntries(entries)
+    };
+  });
 }
 
 function buildUserCrValues(detail: IssueDetail, crDetail: any) {

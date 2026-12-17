@@ -22,11 +22,13 @@ import { assertDatabaseSchema, checkDatabaseHealth, pool } from "./db/pool.js";
 
 import {moduleRoutes} from './routes/moduleRoutes.js';
 import {ModuleError} from './modules/moduleDomain.js';
+import { initializeDocxVersions, DocxVersionError } from "./templates/docxVersionService.js";
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, "..", "..");
 const clientDist = path.join(projectRoot, "dist", "client");
 
+app.use("/api/admin/docx-templates", express.json({ limit: "12mb" }));
 app.use(express.json({ limit: "1mb" }));
 app.use((req, res, next) => {
   const origin = req.headers.origin;
@@ -63,6 +65,7 @@ app.get("*", (_req, res, next) => {
 });
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (error instanceof DocxVersionError) return res.status(error.status).json({ok:false,message:error.message});
   if (error instanceof ModuleError) return res.status(error.status).json({ok:false,code:error.code,message:error.message});
   const message = error instanceof Error ? error.message : String(error);
   if (error instanceof PermissionDeniedError) return res.status(error.status).json({ ok: false, code: error.code, message });
@@ -82,6 +85,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 
 try {
   await assertDatabaseSchema();
+  await initializeDocxVersions();
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   await pool.end();

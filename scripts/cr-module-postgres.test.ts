@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import dotenv from "dotenv";
 import pg from "pg";
 
-test("CR module columns, preserved assignments, TRSTDEV filters, task inheritance, and export", { skip: !process.env.CR_MODULE_TEST_ENV_PATH }, async () => {
+test("CR module columns, preserved assignments, all-owner monitoring, task inheritance, and export", { skip: !process.env.CR_MODULE_TEST_ENV_PATH }, async () => {
   dotenv.config({ path: process.env.CR_MODULE_TEST_ENV_PATH });
   const schema = "cr_module_test_" + randomBytes(6).toString("hex");
   assert.match(schema, /^cr_module_test_[a-f0-9]{12}$/);
@@ -42,7 +42,7 @@ test("CR module columns, preserved assignments, TRSTDEV filters, task inheritanc
       assert.equal((await repository.getCrDetailForSystem(header.trkorr, "DEV")).request.module_id, null);
       await client.query("UPDATE cr_requests SET module_id=(SELECT id FROM module_master WHERE module_group='SAP' AND code='FICO') WHERE trkorr=$1", [header.trkorr]);
       await repository.upsertCrHeader({ ...header, trkorr: "OTHERK900001", owner: "OTHER_USER" }, "DEV", syncRun);
-      assert.equal((await repository.listCrRequests({ owner: "OTHER_USER" })).total, 0);
+      assert.equal((await repository.listCrRequests({ owner: "OTHER_USER" })).total, 1);
 
       await repository.upsertCrHeader({ ...header, trkorr: "TESTK900002", parentRequest: header.trkorr, description: "MM child task", owner: "OTHER_USER" }, "DEV", syncRun);
       let detail = await repository.getCrDetailForSystem(header.trkorr, "DEV");
@@ -51,7 +51,7 @@ test("CR module columns, preserved assignments, TRSTDEV filters, task inheritanc
       assert.equal(detail.tasks[0].module_id, null);
       assert.equal((await repository.listCrRequests({ moduleCode: "FICO" })).total, 1);
       assert.equal((await repository.listCrRequests({ moduleCode: "MM" })).total, 0);
-      assert.equal((await repository.listCrRequests({ moduleCode: "unclassified" })).total, 0);
+      assert.equal((await repository.listCrRequests({ moduleCode: "unclassified" })).total, 1);
       await repository.upsertCrHeader({ ...header, description: "MM updated" }, "DEV", syncRun);
       detail = await repository.getCrDetailForSystem(header.trkorr, "DEV");
       assert.equal(detail.request.module_code, "FICO");
@@ -62,7 +62,7 @@ test("CR module columns, preserved assignments, TRSTDEV filters, task inheritanc
       assert.match(workbook.toString("utf8"), />FICO</);
       await repository.upsertCrHeader({ ...header, description: "Unmatched description" }, "DEV", syncRun);
       assert.equal((await repository.getCrDetailForSystem(header.trkorr, "DEV")).request.module_code, "FICO");
-      assert.equal((await repository.listCrRequests({ moduleCode: "unclassified" })).total, 0);
+      assert.equal((await repository.listCrRequests({ moduleCode: "unclassified" })).total, 1);
       await assert.rejects(client.query("UPDATE cr_requests SET module_id=-1 WHERE trkorr=$1", [header.trkorr]), (error: any) => error.code === "23503");
     } finally { client.release(); }
   } finally {

@@ -72,6 +72,7 @@ cat > "$STATE_DIR/nginx.conf.tmp" <<EOF
 server {
   listen 80;
   server_name _;
+  client_max_body_size 12m;
   resolver 127.0.0.11 valid=5s ipv6=off;
   location / {
     set \$upstream http://cr-management-${next}:3001;

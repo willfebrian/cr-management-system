@@ -733,7 +733,7 @@ export function downloadDocxTemplateUrl(type: "single" | "project" | "user"): st
   return `/api/admin/docx-templates/${type}/download`;
 }
 
-export async function uploadDocxTemplate(type: "single" | "project" | "user", file: File): Promise<{ ok: boolean; message: string }> {
+export async function uploadDocxTemplate(type: "single" | "project" | "user", file: File, effectiveFrom: string, notes = ""): Promise<{ ok: boolean; message: string }> {
   const reader = new FileReader();
   const base64: string = await new Promise((resolve, reject) => {
     reader.onload = () => resolve(reader.result as string);
@@ -743,7 +743,7 @@ export async function uploadDocxTemplate(type: "single" | "project" | "user", fi
   return fetchJson(`/api/admin/docx-templates/${type}/upload`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contentBase64: base64, filename: file.name })
+    body: JSON.stringify({ contentBase64: base64, filename: file.name, effectiveFrom, notes })
   });
 }
 
@@ -781,4 +781,15 @@ export async function fetchCrModuleOptions(): Promise<{ rows: import("../shared/
 
 export async function fetchCrOwnerOptions(): Promise<{ rows: string[] }> {
   return fetchJson("/api/cr/owners");
+}
+
+export async function fetchDocxVersions(type: import("../shared/docxTemplateTypes").DocxTemplateKind) {
+  return fetchJson<{ rows: import("../shared/docxTemplateTypes").DocxTemplateVersion[] }>(`/api/admin/docx-templates/${type}/versions`);
+}
+export function docxVersionDownloadUrl(type: string, id: number) { return `/api/admin/docx-templates/${type}/versions/${id}/download`; }
+export async function changeDocxVersion(type: string, id: number, changes: {effectiveFrom?: string; enabled?: boolean; expectedUpdatedAt: string}, remove = false) {
+  return fetchJson(`/api/admin/docx-templates/${type}/versions/${id}`, {method: remove ? "DELETE" : "PATCH", headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});
+}
+export async function fetchDocxVersionUsage(type: string, id: number) {
+  return fetchJson<{rows: import("../shared/docxTemplateTypes").DocxTemplateUsage[]}>(`/api/admin/docx-templates/${type}/versions/${id}/usage`);
 }

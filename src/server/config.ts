@@ -20,7 +20,7 @@ const systems = Object.fromEntries(systemCodes.map((code) => [
   {
     code,
     server: process.env[`SAP_CR_${code}_SERVER`] || "",
-    owner: process.env[`SAP_CR_${code}_OWNER`] || "",
+    owner: process.env[`SAP_CR_${code}_OWNER`] || "*",
     days: Number(process.env[`SAP_CR_${code}_DAYS`] || 30),
     enabled: process.env[`SAP_CR_${code}_ENABLED`] !== "false"
   }

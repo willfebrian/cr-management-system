@@ -9,7 +9,8 @@ const inventory = {
     ["get", "/health", "public liveness endpoint"], ["get", "/systems", "dashboard.view transport.view transport.create transport.release"],
     ["get", "/cr/export", "transport.export"], ["get", "/issues/export", "issue.export"],
     ["get", "/dashboard", "dashboard.view"], ["get", "/dashboard/status-trend", "dashboard.view"],
-    ["get", "/cr", "transport.view"], ["get", "/cr/:trkorr", "transport.view"],
+    ["get", "/cr", "transport.view"], ["get", "/cr/owners", "transport.view"],
+    ["get", "/cr-modules", "transport.view"], ["get", "/cr/:trkorr", "transport.view"],
     ["get", "/issues", "issue.view"], ["get", "/issues/status-options", "issue.view"],
     ["get", "/issues/next-number", "issue.create"], ["get", "/issues/next-sub-issue", "issue.create"],
     ["get", "/value-help/people", "issue.view"], ["post", "/value-help/people/validate", "issue.view"],
@@ -37,11 +38,16 @@ const inventory = {
     ["delete", "/people/:id", "master_data.people"], ["get", "/group-emails", "master_data.view"],
     ["post", "/group-emails", "master_data.group_emails"], ["put", "/group-emails/:id", "master_data.group_emails"],
     ["delete", "/group-emails/:id", "master_data.group_emails"], ["get", "/settings", "settings"], ["put", "/settings", "settings"],
-    ["get", "/docx-templates/info", "settings.templates"], ["get", "/docx-templates/:type/download", "settings.templates"],
-    ["post", "/docx-templates/:type/upload", "settings.templates"], ["post", "/docx-templates/:type/reset", "settings.templates"],
     ["get", "/systems", "settings.target_systems transport.create transport.release"], ["post", "/systems", "settings.target_systems"],
     ["put", "/systems/:id", "settings.target_systems"], ["delete", "/systems/:id", "settings.target_systems"],
     ["post", "/systems/test-connection", "settings.target_systems"]
+  ],
+  "docxVersionRoutes.ts": [
+    ["get", "/info", "settings.templates"], ["get", "/:type/versions", "settings.templates"],
+    ["get", "/:type/versions/:id/usage", "settings.templates"], ["get", "/:type/versions/:id/download", "settings.templates"],
+    ["get", "/:type/download", "settings.templates"], ["post", "/:type/upload", "settings.templates"],
+    ["patch", "/:type/versions/:id", "settings.templates"], ["delete", "/:type/versions/:id", "settings.templates"],
+    ["post", "/:type/reset", "settings.templates"]
   ],
   "aiRoutes.ts": [["post", "/generate-analysis", "issue.edit"], ["post", "/test-connection", "settings.ai"]],
   "outlookRoutes.ts": [["get", "/search-email", "issue.view"], ["post", "/test-mcp-connection", "settings.general"]],
@@ -68,7 +74,7 @@ test("all feature routers have an authentication boundary", () => {
 test("inventory lists every route and checks the permission assigned to it", () => {
   for (const [file, entries] of Object.entries(inventory)) {
     const source = read(`../src/server/routes/${file}`);
-    const prefix = ["projectRoutes.ts", "moduleRoutes.ts"].includes(file) ? "routes" : file === "userRoutes.ts" ? "router" : file.replace("Routes.ts", "Routes");
+    const prefix = ["projectRoutes.ts", "moduleRoutes.ts"].includes(file) ? "routes" : ["userRoutes.ts", "outlookRoutes.ts"].includes(file) ? "router" : file.replace("Routes.ts", "Routes");
     const declarations = [...source.matchAll(new RegExp(`${prefix}\\.(?:get|post|put|patch|delete)\\(`, "g"))];
     assert.equal(declarations.length, entries.length, `${file} route inventory is complete`);
     for (const [method, path, decision] of entries) {
@@ -83,6 +89,11 @@ test("inventory lists every route and checks the permission assigned to it", () 
       }
       if (file === "transportRequestRoutes.ts") { assert.match(source, /transportRequestRoutes\.use\(requirePermission\("transport\.create"\)\)/); continue; }
       if (file === "transportReleaseRoutes.ts") { assert.match(source, /transportReleaseRoutes\.use\(requirePermission\("transport\.release"\)\)/); continue; }
+      if (file === "docxVersionRoutes.ts") {
+        assert.match(source, /docxVersionRoutes\.use\(requirePermission\("settings\.templates"\)\)/);
+        assert.match(read("../src/server/routes/adminRoutes.ts"), /adminRoutes\.use\("\/docx-templates", docxVersionRoutes\)/);
+        continue;
+      }
       const snippet = source.slice(start, start + 1100);
       if (file === "adminRoutes.ts" && decision === "settings") {
         assert.match(snippet, /visibleSettings|writableSettings/);

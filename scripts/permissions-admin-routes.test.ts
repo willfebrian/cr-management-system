@@ -32,7 +32,7 @@ test("settings writes reject mixed grants, unknown keys and global appearance fo
 
 test("Master Data writes, connection tests, template changes and Audit reject direct requests without grants", async () => {
   await serve(["settings.appearance"], async (url) => {
-    for (const [method, path] of [["POST", "/api/admin/people"], ["POST", "/api/admin/group-emails"], ["POST", "/api/admin/systems/test-connection"], ["POST", "/api/admin/docx-templates/single/reset"], ["GET", "/api/audit-logs"]]) {
+    for (const [method, path] of [["POST", "/api/admin/people"], ["POST", "/api/admin/group-emails"], ["POST", "/api/admin/systems/test-connection"], ["POST", "/api/admin/docx-templates/single/reset"], ["GET", "/api/admin/docx-templates/single/versions"], ["PATCH", "/api/admin/docx-templates/single/versions/1"], ["DELETE", "/api/admin/docx-templates/single/versions/1"], ["GET", "/api/admin/docx-templates/single/versions/1/download"], ["GET", "/api/admin/docx-templates/single/versions/1/usage"], ["GET", "/api/audit-logs"]]) {
       const response = await fetch(url + path, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : "{}" });
       assert.equal(response.status, 403, `${method} ${path}`);
     }
