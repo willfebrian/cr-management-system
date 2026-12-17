@@ -48,3 +48,9 @@ docs/superpowers/plans/2026-08-26-mcp-email-extraction.md
 docs/superpowers/specs/2026-08-26-mcp-email-extraction-design.md
 docs/superpowers/plans/2026-09-16-change-issue-release-cr-modal.md
 docs/transport-object-catalog.md
+docs/handoffs/2026-11-06-functional-cr-data/snapshot.json
+docs/handoffs/2026-11-06-functional-cr-data/working-tree.patch
+sap/abap/zrfc_transport_request_release/backups/2026-10-15T03-43-36-756Z-DEV_NC-LZFRFCU07.abap
+sap/abap/zrfc_transport_request_release/backups/2026-10-15T03-43-39-319Z-DEV_AIX-LZFRFCU06.abap
+CR_DATA_CONTINUATION.md
+CR_DATA_MASTER_PROMPT.md
