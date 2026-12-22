@@ -6278,7 +6278,7 @@ function IssueEditor({
   const [baseIssueCandidates, setBaseIssueCandidates] = useState<IssueRow[]>([]);
   const [showBaseIssueCandidates, setShowBaseIssueCandidates] = useState(false);
   const [crPreview, setCrPreview] = useState<Record<string, { description?: string; status?: string; system?: string }>>({});
-  const [glpiPreview, setGlpiPreview] = useState<Record<string, { title?: string; openedAt?: string; status?: string; notFound?: boolean }>>({});
+  const [glpiPreview, setGlpiPreview] = useState<Record<string, { title?: string; openedAt?: string; status?: string; notFound?: boolean; lookupFailed?: boolean }>>({});
   const [expandedPhases, setExpandedPhases] = useState<ExpandedIssueSections>({ initiation: true, dev: true, qa: true, prd: true });
   const [fetchingEmail, setFetchingEmail] = useState(false);
   const [retryingEmail, setRetryingEmail] = useState(false);
@@ -6684,6 +6684,8 @@ function IssueEditor({
     previewHtml?: string;
     requesterGlpiUserIds?: number[];
     abaperGlpiUserIds?: number[];
+    warning?: string;
+    failed?: boolean;
   } | null>(null);
   const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [reminderPreview, setReminderPreview] = useState<Awaited<ReturnType<typeof fetchIssueReminderPreview>> | null>(null);
@@ -6936,14 +6938,14 @@ function IssueEditor({
 
   useEffect(() => {
     if (!glpiTokens.length) return;
-    const missing = glpiTokens.filter((token) => !glpiPreview[token]);
+    const missing = glpiTokens.filter((token) => !glpiPreview[token] || glpiPreview[token].lookupFailed);
     if (!missing.length) return;
     let cancelled = false;
     const timeout = window.setTimeout(() => {
       Promise.all(missing.map(async (token) => {
         try {
           const result = await fetchValueHelp("glpi", token);
-          const row = result.rows.find((item) => String(item.ticket_number || "") === token) || result.rows[0];
+          const row = result.rows.find((item) => String(item.ticket_number || "") === token);
           return {
             token,
             preview: row ? {
@@ -6953,7 +6955,7 @@ function IssueEditor({
             } : { notFound: true }
           };
         } catch {
-          return { token, preview: { notFound: true } };
+          return { token, preview: { lookupFailed: true } };
         }
       })).then((items) => {
         if (cancelled) return;
@@ -7112,7 +7114,11 @@ function IssueEditor({
       } else if (kind === "ticket") {
         const [preview, actors] = await Promise.all([
           fetchIssueTemplate(detail.issue.id, kind),
-          fetchGlpiPrefillActors(detail.issue.id)
+          canIssue("issue.create_glpi_ticket")
+            ? fetchGlpiPrefillActors(detail.issue.id).catch(() => ({
+                warning: "GLPI user lookup failed. Assign the requester and technician manually in GLPI."
+              }))
+            : undefined
         ]);
         setTemplatePreview({ ...preview, ...actors });
       } else {
@@ -7121,7 +7127,8 @@ function IssueEditor({
     } catch (err) {
       setTemplatePreview({
         title: kind === "reminder" ? "Generate Reminder Email" : kind === "email" ? "Generate Confirmation Email" : "Generate GLPI Ticket Template",
-        body: err instanceof Error ? err.message : String(err)
+        body: err instanceof Error ? err.message : String(err),
+        failed: true
       });
     } finally {
       setTemplateBusy("");
@@ -7596,6 +7603,7 @@ function IssueEditor({
                           <div className={`reference-hint glpi-reference-hint ${preview?.notFound ? "muted" : ""}`} key={ticket}>
                             <div>
                               <strong>{preview?.notFound && !fetched ? "Ticket not found" : title}</strong>
+                              {preview?.lookupFailed && !fetched ? <small>GLPI lookup failed</small> : null}
                               {meta ? <small>{meta}</small> : null}
                             </div>
                           </div>
@@ -7897,6 +7905,7 @@ function IssueEditor({
               <pre className="template-preview-body" style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{templatePreview.body}</pre>
             )}
 
+            {templatePreview.warning ? <p role="status">{templatePreview.warning}</p> : null}
             <div className="modal-actions" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "10px", marginTop: "20px", flexWrap: "wrap" }}>
               {reminderPreview ? <button type="button" className="primary" disabled={reminderSending || !reminderDraft.to.trim() || !reminderDraft.actions.length || (reminderDraft.actions.includes("other") && !reminderDraft.otherAction.trim())} onClick={async () => {
                 if (!detail?.issue?.id) return;
@@ -7905,7 +7914,7 @@ function IssueEditor({
                 catch (err) { onNotify?.("error", err instanceof Error ? err.message : String(err)); }
                 finally { setReminderSending(false); }
               }}><Mail size={15} /> {reminderSending ? "Sending..." : "Send Email"}</button> : null}
-              <button type="button" className="secondary" onClick={() => void runTemplatePreviewAction("copy", {
+              <button type="button" className="secondary" disabled={templatePreview.failed} onClick={() => void runTemplatePreviewAction("copy", {
                 copy: () => copyTemplateToClipboard(true),
                 openGlpi: () => undefined
               })} style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
@@ -7913,7 +7922,7 @@ function IssueEditor({
                 <span>{copiedTemplate ? "Copied!" : "Copy Template"}</span>
               </button>
 
-              {templatePreview.title.includes("GLPI") && canIssue("issue.create_glpi_ticket") && canIssue("issue.generate_glpi_template") && (
+              {!templatePreview.failed && templatePreview.title.includes("GLPI") && canIssue("issue.create_glpi_ticket") && canIssue("issue.generate_glpi_template") && (
                 <button
                   type="button"
                   className="primary"

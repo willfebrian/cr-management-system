@@ -251,7 +251,14 @@ export async function getGlpiTicketDetailFromMaria(ticketId: number): Promise<Gl
     };
   } catch (error) {
     console.error(`Failed to fetch GLPI ticket #${ticketId} detail:`, error);
-    return null;
+    throw new GlpiTicketLookupError();
+  }
+}
+
+export class GlpiTicketLookupError extends Error {
+  constructor() {
+    super("Could not retrieve the ticket from GLPI. Try again later.");
+    this.name = "GlpiTicketLookupError";
   }
 }
 

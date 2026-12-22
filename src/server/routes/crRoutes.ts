@@ -12,7 +12,7 @@ import {
   listCrRequests,
 } from "../db/crRepository.js";
 import { cancelIssue, deleteIssue, getIssueDashboardInsights, getIssueDetail, getIssueStatusOptions, getLeaderDashboardInsights, getNextIssueNumber, getNextSubIssueNumber, listIssues, registerIssuePeople, saveIssue, searchIssueCrHelpdesk, searchIssueCrLinks, searchIssuePeople, validateIssuePeople } from "../db/issueRepository.js";
-import { getGlpiTicketDetailFromMaria, searchGlpiTicketsFromMaria } from "../db/glpiMariaRepository.js";
+import { GlpiTicketLookupError, getGlpiTicketDetailFromMaria, searchGlpiTicketsFromMaria } from "../db/glpiMariaRepository.js";
 import { getSapCrSystem, listSapCrSystems } from "../config.js";
 import { normalizeLookbackDays, normalizeSyncMode, normalizeSystemCodes, runCrSync } from "../sync/crSyncRunner.js";
 import { buildCrTransportBatchArchive, buildCrTransportDocument, buildUserCrDocument } from "../templates/crTransportTemplateService.js";
@@ -256,6 +256,10 @@ crRoutes.get("/value-help/glpi/:id", requirePermission("issue.view"), async (req
     }
     res.json({ ok: true, ticket: detail });
   } catch (error) {
+    if (error instanceof GlpiTicketLookupError) {
+      res.status(503).json({ ok: false, message: error.message });
+      return;
+    }
     next(error);
   }
 });
