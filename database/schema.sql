@@ -400,6 +400,25 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_issue_cr_primary
 CREATE INDEX IF NOT EXISTS idx_issue_cr_links_trkorr ON issue_cr_links(trkorr);
 CREATE INDEX IF NOT EXISTS idx_issue_cr_links_system_trkorr ON issue_cr_links(sap_system_code, trkorr);
 
+-- Audit documents are retained independently of the SAP transport cache.
+CREATE TABLE IF NOT EXISTS cr_documents (
+  id UUID PRIMARY KEY,
+  sap_system_code TEXT NOT NULL,
+  trkorr TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  media_type TEXT NOT NULL CHECK (media_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+  size_bytes INTEGER NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  content BYTEA NOT NULL CHECK (octet_length(content) = size_bytes),
+  uploaded_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cr_documents_transport
+  ON cr_documents(sap_system_code, trkorr, created_at DESC, id DESC);
+
+ALTER TABLE cr_documents ADD COLUMN IF NOT EXISTS document_kind TEXT
+  CHECK (document_kind IN ('cr_transport', 'cr_user'));
+
 -- Immutable relationship history. One SAP CR may be active on multiple Issues.
 CREATE TABLE IF NOT EXISTS issue_cr_link_history (
   id BIGSERIAL PRIMARY KEY,

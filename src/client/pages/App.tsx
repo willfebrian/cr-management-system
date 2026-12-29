@@ -1,6 +1,8 @@
 import { CrModuleFilter } from "../components/crTransport/CrModuleFilter";
 import { CrDetailContent } from "../components/crTransport/CrDetailContent";
+import { CrDocuments } from "../components/crTransport/CrDocuments";
 import "../components/crTransport/cr-detail.css";
+import "../components/crTransport/cr-documents.css";
 import "../styles/issue-detail.css";
 import { can, canOpenView, firstAccessibleView } from "../permissions";
 import type { PermissionKey } from "../../shared/permissions";
@@ -3990,6 +3992,7 @@ export function App() {
             detail={detail}
             loadingDetail={loadingDetail}
             onOpenIssue={openIssueFromCrLink}
+            canUploadDocuments={can(authUser, "issue.edit")}
           />
         ) : view === "issue-display" ? (
           <IssueDisplay
@@ -5217,7 +5220,8 @@ function Report({
   selectedRequest,
   detail,
   loadingDetail,
-  onOpenIssue
+  onOpenIssue,
+  canUploadDocuments
 }: {
   requests: CrRequest[];
   filters: CrFilters;
@@ -5233,6 +5237,7 @@ function Report({
   detail: CrDetail | null;
   loadingDetail?: boolean;
   onOpenIssue: (link: { issue_id?: number | null }) => void;
+  canUploadDocuments: boolean;
 }) {
   const displayRequest = selectedRequest || detail?.request;
   const hasDetail = Boolean(selected && displayRequest);
@@ -5360,6 +5365,7 @@ function Report({
         ) : (
         <CrDetailContent
           detail={detail}
+          canUploadDocuments={canUploadDocuments}
           metadata={[
             { label: "Owner", value: displayRequest?.owner || "-" },
             { label: "Module", value: detail?.request?.module_code || displayRequest?.module_code || "" },
@@ -6007,7 +6013,11 @@ function IssueDisplay({
                       </div>
                     ))}
                   </div>
-                </details></aside></div>
+                </details></aside>
+                {detail?.issue && <div className="issue-detail-documents">
+                  <CrDocuments key={detail.issue.id} issueId={detail.issue.id} transports={detail.crLinks} canUpload={allowed("issue.edit")} />
+                </div>}
+            </div>
           </div>
         )}
       </UIModal>
@@ -7696,6 +7706,10 @@ function IssueEditor({
           </div>
         </div>
       </section>
+      )}
+
+      {detail?.issue && (layoutStyle === "classic" || layoutStyle === "quick_toggle" || editorTab === "team") && (
+        <CrDocuments key={detail.issue.id} issueId={detail.issue.id} transports={detail.crLinks} canUpload={canIssue("issue.edit")} />
       )}
 
       {/* DEV Processing Section */}

@@ -1,4 +1,22 @@
 import type { CrDetail, CrRequest, DashboardData, IssueDetail, IssueRow, SapSystemConfig, StatusTrendData } from "../shared/types";
+import { CR_DOCUMENT_UPLOAD_MEDIA_TYPE, type CrDocument, type CrDocumentKind } from "../shared/crDocuments";
+
+export function fetchCrDocuments(url: string, signal?: AbortSignal) {
+  return fetchJson<{ rows: CrDocument[] }>(url, { signal });
+}
+
+export function fetchCrDocumentPreview(url: string, signal: AbortSignal) {
+  return fetchJson<{ contentBase64: string }>(`${url}?preview=1`, { signal });
+}
+
+export function uploadCrDocument(url: string, file: File, kind: CrDocumentKind) {
+  const query = new URLSearchParams({ filename: file.name, kind });
+  return fetchJson<{ document: CrDocument }>(`${url}?${query}`, {
+    method: "POST",
+    headers: { "Content-Type": CR_DOCUMENT_UPLOAD_MEDIA_TYPE },
+    body: file
+  });
+}
 
 export async function fetchDashboard(): Promise<DashboardData> {
   return fetchJson("/api/dashboard");

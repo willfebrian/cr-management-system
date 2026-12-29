@@ -20,8 +20,11 @@ import { buildIssueTemplatePreview, type IssueTemplateKind } from "../templates/
 import { resolveGlpiPrefillActors } from "../services/glpiPrefillActorService.js";
 import { exportCrReport, exportIssueReport } from "../services/reportExportService.js";
 import { draftIssueReminderWithAi, previewIssueReminder, sendIssueReminder } from "../services/issueReminderService.js";
+import { createCrDocumentRoutes } from "./crDocumentRoutes.js";
 
 export const crRoutes = Router();
+crRoutes.use("/cr/:system/:trkorr/documents", createCrDocumentRoutes(false));
+crRoutes.use("/issues/:issueId/cr/:system/:trkorr/documents", createCrDocumentRoutes(true));
 
 function resolveUserCrModuleScope(req: { authUser?: { role?: string; oidcModules?: string[] } }): string[] | undefined {
   if (!req.authUser || req.authUser.role === "ADMIN") return undefined;
