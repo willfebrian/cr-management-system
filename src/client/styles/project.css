@@ -321,6 +321,7 @@
 .project-detail-header-actions {
   flex: 0 0 auto;
   justify-content: flex-end;
+  margin-inline-start: auto;
 }
 
 .project-detail-header p:last-child {
