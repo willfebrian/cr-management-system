@@ -1,3 +1,5 @@
+import type { ObjectChangeRequest, ObjectChangeReview } from "../../shared/objectChangeTypes";
+
 export type ReleaseTaskResult = {
   trkorr: string;
   trfunction: string;
@@ -76,6 +78,10 @@ export async function fetchReleaseCandidates(targetSystem = "DEV_AIX", limit = 5
 
 export async function testRunRelease(trkorr: string, targetSystem = "DEV_AIX"): Promise<ReleaseResult> {
   return request("/api/cr-transports/release/test-run", { trkorr, targetSystem });
+}
+
+export async function fetchObjectChange(input: ObjectChangeRequest): Promise<ObjectChangeReview> {
+  return request("/api/cr-transports/release/object-change", input);
 }
 
 export async function executeRelease(trkorr: string, targetSystem = "DEV_AIX"): Promise<ReleaseResult> {

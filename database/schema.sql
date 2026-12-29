@@ -66,6 +66,20 @@ CREATE TABLE IF NOT EXISTS release_operations (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS cr_object_change_snapshots (
+  target_system text NOT NULL,
+  trkorr text NOT NULL,
+  pgmid text NOT NULL,
+  object_type text NOT NULL,
+  object_name text NOT NULL,
+  payload jsonb NOT NULL,
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (target_system, trkorr, pgmid, object_type, object_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cr_object_change_snapshots_lookup
+  ON cr_object_change_snapshots(target_system, pgmid, object_type, object_name, captured_at DESC);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_release_operations_active
   ON release_operations(target_system, trkorr)
   WHERE status IN ('queued', 'running');

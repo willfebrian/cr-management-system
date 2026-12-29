@@ -53,7 +53,7 @@ const inventory = {
   "outlookRoutes.ts": [["get", "/search-email", "issue.view"], ["post", "/test-mcp-connection", "settings.general"]],
   "auditRoutes.ts": [["get", "/audit-logs", "audit.view"]],
   "transportRequestRoutes.ts": [["post", "/resolve-object", "transport.create"], ["post", "/preflight", "transport.create"], ["post", "/create", "transport.create"]],
-  "transportReleaseRoutes.ts": [["get", "/candidates", "transport.release"], ["post", "/test-run", "transport.release"], ["post", "/operations", "transport.release"], ["get", "/operations/:id", "transport.release"], ["post", "/execute", "transport.release"]],
+  "transportReleaseRoutes.ts": [["get", "/candidates", "transport.release"], ["post", "/test-run", "transport.release"], ["post", "/object-change", "transport.release"], ["post", "/operations", "transport.release"], ["get", "/operations/:id", "transport.release"], ["post", "/execute", "transport.release"]],
   "userRoutes.ts": [
     ["get", "/", "users.view"], ["get", "/person-options", "users.view"], ["put", "/:id/person", "users.manage"],
     ["delete", "/:id/person", "users.manage"], ["get", "/:id/audit", "users.view"], ["put", "/:id/permissions", "users.manage"],

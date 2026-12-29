@@ -16,6 +16,7 @@ import { fetchSapSystems, type SapSystemRow } from "../../api";
 import { transportSystemOptionLabel } from "./transportTarget";
 import { transportObjectLabel } from "../../../shared/transportObjectLabels";
 import { isReleaseCrIncomplete } from "./crTransportProgress";
+import { changeObjectKey, ObjectChangeButton, ObjectChangeReview, useObjectChangeReview } from "./ObjectChangeReview";
 
 const TARGET_SYSTEM_STORAGE_KEY = "cr_release_target_system";
 const RELEASE_OPERATION_POLL_MS = 2000;
@@ -379,6 +380,8 @@ export function ReleaseConfirmationDialog({
 }
 
 export function ReleaseResultsPanel({ title, result, compact = false }: { title: string; result: ReleaseResult; compact?: boolean }) {
+  const isTestRun = result.mode === "TEST_RUN";
+  const changeReview = useObjectChangeReview(result, isTestRun);
   const cls = result.ok ? "cr-release-result-ok" : "cr-release-result-error";
   const Icon = result.ok ? CheckCircle2 : XCircle;
   const orderedTasks = [...result.tasks].sort((left, right) => {
@@ -402,6 +405,7 @@ export function ReleaseResultsPanel({ title, result, compact = false }: { title:
             <th>Description</th>
             <th className="center">Status</th>
             <th>Message</th>
+            {isTestRun && <th>Changes</th>}
           </tr>
         </thead>
         <tbody>
@@ -415,11 +419,12 @@ export function ReleaseResultsPanel({ title, result, compact = false }: { title:
                   <td>{task.description || "-"}</td>
                   <td className="center"><span className={`cr-release-badge ${badge.cls}`}>{badge.icon} {badge.label}</span></td>
                   <td className="muted">{task.message}</td>
+                  {isTestRun && <td>—</td>}
                 </tr>
                 {(task.objects || []).map((object, objectIndex) => {
                   const objectBadge = statusBadge(object.status);
                   return (
-                    <tr className="cr-release-object-row" key={`${task.trkorr}-${object.pgmid}-${object.objectType}-${object.objectName}-${objectIndex}`}>
+                    <tr className={`cr-release-object-row${changeReview.selectedKey === changeObjectKey(object) ? " cr-release-object-selected" : ""}`} key={`${task.trkorr}-${object.pgmid}-${object.objectType}-${object.objectName}-${objectIndex}`}>
                       <td className="center muted"><PackageCheck size={14} /></td>
                       <td><span className="cr-release-object-type">{object.objectType || "Object"}</span></td>
                       <td>
@@ -428,13 +433,14 @@ export function ReleaseResultsPanel({ title, result, compact = false }: { title:
                       </td>
                       <td className="center"><span className={`cr-release-badge ${objectBadge.cls}`}>{objectBadge.icon} {objectBadge.label}</span></td>
                       <td className="muted">{object.message}</td>
+                      {isTestRun && <td><ObjectChangeButton object={object} review={changeReview.reviews[changeObjectKey(object)]} selected={changeReview.selectedKey === changeObjectKey(object)} onClick={() => changeReview.select(object)} /></td>}
                     </tr>
                   );
                 })}
                 {(task.objects || []).length === 0 ? (
                   <tr className="cr-release-object-row cr-release-object-empty">
                     <td />
-                    <td colSpan={4}>No synchronized objects found for this request.</td>
+                    <td colSpan={isTestRun ? 5 : 4}>No synchronized objects found for this request.</td>
                   </tr>
                 ) : null}
               </Fragment>
@@ -443,6 +449,7 @@ export function ReleaseResultsPanel({ title, result, compact = false }: { title:
         </tbody>
         </table>
       </div>
+      {isTestRun && changeReview.selected && <ObjectChangeReview object={changeReview.selected} review={changeReview.review} baseline={changeReview.baseline} onBaselineChange={changeReview.setBaseline} onClose={changeReview.close} onRetry={changeReview.retry} />}
     </div>
   );
 }

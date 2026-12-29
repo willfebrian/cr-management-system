@@ -6,6 +6,7 @@ import { config } from "../config.js";
 import { pool } from "../db/pool.js";
 import { findSapTransportTarget, type SapTransportTarget } from "./transportTargetRepository.js";
 import { transportTargetEnvironment, normalizeTargetSystem } from "./transportRequestService.js";
+import { saveReleasedObjectSnapshot } from "./transportObjectChangeService.js";
 
 export type ReleaseTaskResult = {
   trkorr: string;
@@ -45,7 +46,19 @@ export async function testRunRelease(trkorr: string, targetSystem?: string): Pro
 }
 
 export async function executeRelease(trkorr: string, targetSystem?: string): Promise<ReleaseResult> {
-  return runReleasePlatform("release", trkorr, targetSystem);
+  const result = await runReleasePlatform("release", trkorr, targetSystem);
+  if (result.ok) {
+    const objects = result.tasks.flatMap(task => task.objects || []);
+    const snapshotObjects = [...new Map(objects.filter(object => ["TRAN", "SSFO", "TABU"].includes(object.objectType)).map(object => [`${object.pgmid}|${object.objectType}|${object.objectName}`, object])).values()];
+    for (const object of snapshotObjects) {
+      try {
+        await saveReleasedObjectSnapshot({ trkorr: result.trkorr, targetSystem: result.targetSystem, task: object.trkorr, pgmid: object.pgmid, objectType: object.objectType, objectName: object.objectName });
+      } catch (error) {
+        console.error("Release object snapshot could not be captured", result.trkorr, object.objectType, error instanceof Error ? error.name : "Unknown error");
+      }
+    }
+  }
+  return result;
 }
 
 async function runReleasePlatform(
