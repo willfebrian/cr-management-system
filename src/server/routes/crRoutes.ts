@@ -16,6 +16,7 @@ import { GlpiTicketLookupError, getGlpiTicketDetailFromMaria, searchGlpiTicketsF
 import { getSapCrSystem, listSapCrSystems } from "../config.js";
 import { normalizeLookbackDays, normalizeSyncMode, normalizeSystemCodes, runCrSync } from "../sync/crSyncRunner.js";
 import { buildCrTransportBatchArchive, buildCrTransportDocument, buildUserCrDocument } from "../templates/crTransportTemplateService.js";
+import { buildUatDocument } from "../templates/uatFormService.js";
 import { buildIssueTemplatePreview, type IssueTemplateKind } from "../templates/issueTemplateService.js";
 import { resolveGlpiPrefillActors } from "../services/glpiPrefillActorService.js";
 import { exportCrReport, exportIssueReport } from "../services/reportExportService.js";
@@ -387,6 +388,21 @@ crRoutes.get("/issues/:id/templates/cr-user", requirePermission("issue.generate_
   try {
     await assertDatabaseConfigured();
     const document = await buildUserCrDocument(numberQuery(req.params.id, 0));
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${document.filename.replace(/"/g, "")}"; filename*=UTF-8''${encodeURIComponent(document.filename)}`
+    );
+    res.send(document.buffer);
+  } catch (error) {
+    next(error);
+  }
+});
+
+crRoutes.get("/issues/:id/templates/uat", requirePermission("issue.generate_cr_user_form"), async (req, res, next) => {
+  try {
+    await assertDatabaseConfigured();
+    const document = await buildUatDocument(numberQuery(req.params.id, 0));
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     res.setHeader(
       "Content-Disposition",

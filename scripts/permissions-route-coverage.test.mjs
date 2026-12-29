@@ -22,6 +22,7 @@ const inventory = {
     ["get", "/issues/:id/templates/cr-transport", "issue.generate_cr_transport_form"],
     ["post", "/issues/templates/cr-transport/batch", "issue.generate_cr_transport_form"],
     ["get", "/issues/:id/templates/cr-user", "issue.generate_cr_user_form"],
+    ["get", "/issues/:id/templates/uat", "issue.generate_cr_user_form"],
     ["get", "/issues/:id/templates/:kind", "issue.generate_email issue.generate_glpi_template issue.reminder"],
     ["post", "/issues", "issue.create"], ["put", "/issues/:id", "issue.edit"],
     ["post", "/issues/:id/cancel", "issue.cancel_delete"], ["delete", "/issues/:id", "issue.cancel_delete"],

@@ -177,7 +177,7 @@ function buildCrTransportValues(detail: IssueDetail, crDetail: CrDetail) {
   };
 }
 
-function participantNames(detail: IssueDetail, role: string, mode: "full" | "nickname") {
+export function participantNames(detail: IssueDetail, role: string, mode: "full" | "nickname") {
   return detail.participants
     .filter((participant) => participant.role === role)
     .map((participant) => {
@@ -189,7 +189,7 @@ function participantNames(detail: IssueDetail, role: string, mode: "full" | "nic
     .join("; ");
 }
 
-function readTimelineDate(timeline: Record<string, unknown> | null, key: string) {
+export function readTimelineDate(timeline: Record<string, unknown> | null, key: string) {
   const value = timeline?.[key];
   return typeof value === "string" ? value : "";
 }
@@ -452,7 +452,7 @@ function encodeRunText(value: string) {
   }).join("");
 }
 
-function formatDateDmy(value?: string) {
+export function formatDateDmy(value?: string) {
   if (!value) return "";
   const normalized = value.trim();
   const ymd = normalized.match(/^(\d{4})-(\d{2})-(\d{2})/);

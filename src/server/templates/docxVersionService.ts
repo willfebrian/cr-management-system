@@ -4,20 +4,21 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
-import type { DocxTemplateKind, DocxTemplateVersion } from "../../shared/docxTemplateTypes.js";
+import { DOCX_TEMPLATE_KINDS, type DocxTemplateKind, type DocxTemplateVersion } from "../../shared/docxTemplateTypes.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const files = {
   single: ["cr_transport/cr_transport.docx", "cr_transport_custom.docx"],
   project: ["cr_transport_project/cr_transport_project.docx", "project_cr_transport_custom.docx"],
-  user: ["cr_user/cr_user.docx", "cr_user_custom.docx"]
+  user: ["cr_user/cr_user.docx", "cr_user_custom.docx"],
+  uat: ["uat/uat.docx", "uat_custom.docx"]
 } as const;
 export class DocxVersionError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 export function templateKind(value: unknown): DocxTemplateKind {
-  if (value !== "single" && value !== "project" && value !== "user") throw new DocxVersionError(400, "Invalid template type.");
-  return value;
+  if (!DOCX_TEMPLATE_KINDS.includes(value as DocxTemplateKind)) throw new DocxVersionError(400, "Invalid template type.");
+  return value as DocxTemplateKind;
 }
 export function effectiveDate(value: unknown): string {
   if (typeof value !== "string" || !/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) {
@@ -50,7 +51,7 @@ export async function templateTransaction<T>(kind: DocxTemplateKind, operation: 
   try {
     await client.query("BEGIN");
     // Serialize selection, first-generation assignments and schedule changes across server processes.
-    await client.query("SELECT pg_advisory_xact_lock(674201, $1)", [["single","project","user"].indexOf(kind)]);
+    await client.query("SELECT pg_advisory_xact_lock(674201, $1)", [DOCX_TEMPLATE_KINDS.indexOf(kind)]);
     await seed(client,kind);
     const result = await operation(client);
     await client.query("COMMIT");
@@ -62,7 +63,7 @@ export async function templateTransaction<T>(kind: DocxTemplateKind, operation: 
   } finally { client.release(); }
 }
 export async function initializeDocxVersions() {
-  for (const kind of ["single","project","user"] as const) await templateTransaction(kind, async () => {});
+  for (const kind of DOCX_TEMPLATE_KINDS) await templateTransaction(kind, async () => {});
 }
 async function audit(client: PoolClient, actor: string, action: string, kind: DocxTemplateKind, metadata: unknown) {
   await client.query(`INSERT INTO activity_logs(activity_type,action,username,description,metadata)

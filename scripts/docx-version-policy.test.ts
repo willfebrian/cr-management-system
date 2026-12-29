@@ -29,7 +29,7 @@ test("template kind and effective-date validation reject ambiguous input",()=>{
   assert.throws(()=>templateKind("other"));assert.throws(()=>effectiveDate("2026-12-17T09:00"));assert.throws(()=>effectiveDate("wrong"));
   assert.equal(effectiveDate("2026-12-17T09:00:00+07:00"),"2026-12-17T02:00:00.000Z");
 });
-test("DOCX validation accepts all three defaults and rejects invalid, empty and macro documents",async()=>{
-  for(const file of ["cr_transport/cr_transport.docx","cr_transport_project/cr_transport_project.docx","cr_user/cr_user.docx"])await validateDocx(fs.readFileSync(`templates/${file}`));
+test("DOCX validation accepts all defaults and rejects invalid, empty and macro documents",async()=>{
+  for(const file of ["cr_transport/cr_transport.docx","cr_transport_project/cr_transport_project.docx","cr_user/cr_user.docx","uat/uat.docx"])await validateDocx(fs.readFileSync(`templates/${file}`));
   for(const content of [Buffer.alloc(0),Buffer.from("not a zip"),writeZipEntries([{name:"word/document.xml",data:Buffer.from("<w:document/>")}]),writeZipEntries([{name:"word/document.xml",data:Buffer.from("<w:document/>")},{name:"[Content_Types].xml",data:Buffer.from("<Types/>")},{name:"word/vbaProject.bin",data:Buffer.from("macro")}])])await assert.rejects(validateDocx(content),/Template must|Invalid DOCX/);
 });

@@ -210,7 +210,7 @@ Regards,
   const [deleteConfirmPerson, setDeleteConfirmPerson] = useState<AdminPersonRow | null>(null);
   const [deleteConfirmGroup, setDeleteConfirmGroup] = useState<GroupEmailRow | null>(null);
 
-  const [activePatternField, setActivePatternField] = useState<"single" | "project" | "user">("single");
+  const [activePatternField, setActivePatternField] = useState<"single" | "project" | "user" | "uat">("single");
   function renderPatternPreview(pattern: string, isProject = false) {
     if (!pattern || !pattern.trim()) return "(empty pattern)";
     const sampleTokens: Record<string, string> = isProject
@@ -2032,7 +2032,7 @@ Regards,
                   <FileCode2 size={18} style={{ color: "var(--color-primary, #0f766e)" }} /> Document &amp; File Naming Patterns
                 </h4>
                 <p style={{ color: "var(--color-text-muted, #6b7280)", margin: "0 0 1.25rem 0", fontSize: "0.85rem" }}>
-                  Configure dynamic filename formats for CR Transport Word documents. Click any available token chip to insert it into the active pattern field.
+                  Configure dynamic filename formats for generated Word documents. Click any available token chip to insert it into the active pattern field.
                 </p>
 
                 {/* Token Chips */}
@@ -2050,6 +2050,8 @@ Regards,
                             ? "filename_pattern_cr_transport"
                             : activePatternField === "project"
                             ? "filename_pattern_project_cr_transport"
+                            : activePatternField === "uat"
+                            ? "filename_pattern_uat"
                             : "filename_pattern_cr_user";
                           const currentVal = settings[key] || "";
                           setSettings({ ...settings, [key]: currentVal ? `${currentVal} ${token}` : token });
@@ -2145,6 +2147,34 @@ Regards,
                     <div style={{ marginTop: "0.75rem", padding: "8px 12px", background: "var(--color-bg-subtle, #f8fafc)", borderRadius: "6px", border: "1px border-dashed var(--color-border, #cbd5e1)", fontSize: "0.825rem", color: "var(--color-text, #334155)" }}>
                       <strong style={{ color: "var(--color-primary, #0f766e)" }}>👁️ Live Preview: </strong>
                       <span style={{ fontFamily: "monospace", fontWeight: "600" }}>{renderPatternPreview(settings.filename_pattern_cr_user || "CR User {ISSUE_KEY}.docx", false)}</span>
+                    </div>
+                  </div>
+
+                  {/* UAT Form Pattern */}
+                  <div
+                    style={{ padding: "1rem", borderRadius: "8px", border: activePatternField === "uat" ? "2px solid var(--color-primary, #0f766e)" : "1px solid var(--color-border, #e2e8f0)", background: "var(--color-bg-elevated, #ffffff)", transition: "all 0.2s" }}
+                    onClick={() => setActivePatternField("uat")}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                      <label style={{ fontWeight: "600", color: "var(--color-text-heading, #1e293b)", fontSize: "0.875rem" }}>
+                        UAT Form Filename
+                      </label>
+                      <span style={{ fontSize: "0.75rem", background: "var(--color-bg-subtle, #f1f5f9)", padding: "2px 8px", borderRadius: "4px", color: "var(--color-text-muted, #64748b)" }}>
+                        {activePatternField === "uat" ? "● Active Field" : "Click to select"}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={settings.filename_pattern_uat || "UAT {ISSUE_KEY}.docx"}
+                      onChange={(e) => setSettings({ ...settings, filename_pattern_uat: e.target.value })}
+                      onFocus={() => setActivePatternField("uat")}
+                      placeholder="e.g. UAT {ISSUE_KEY}.docx"
+                      style={{ width: "100%", padding: "0.625rem", borderRadius: "6px", border: "1px solid var(--color-border, #d1d5db)", background: "var(--color-bg, #ffffff)", color: "var(--color-text, #1f2937)", fontSize: "0.875rem", fontFamily: "monospace" }}
+                    />
+                    {/* Live Preview Box */}
+                    <div style={{ marginTop: "0.75rem", padding: "8px 12px", background: "var(--color-bg-subtle, #f8fafc)", borderRadius: "6px", border: "1px border-dashed var(--color-border, #cbd5e1)", fontSize: "0.825rem", color: "var(--color-text, #334155)" }}>
+                      <strong style={{ color: "var(--color-primary, #0f766e)" }}>👁️ Live Preview: </strong>
+                      <span style={{ fontFamily: "monospace", fontWeight: "600" }}>{renderPatternPreview(settings.filename_pattern_uat || "UAT {ISSUE_KEY}.docx", false)}</span>
                     </div>
                   </div>
                 </div>

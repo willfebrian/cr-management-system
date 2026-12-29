@@ -9,6 +9,7 @@ try{
   await client.query("BEGIN");
   const {rows}=await client.query("SELECT current_schema() AS schema");
   if(rows[0]?.schema!==schema)throw new Error("Configured application schema is unavailable.");
-  await client.query(fs.readFileSync(new URL('../database/migrations/20261217_docx_template_versions.sql',import.meta.url),'utf8'));
+  for(const file of ['20261217_docx_template_versions.sql','20261229_uat_form_template.sql'])
+    await client.query(fs.readFileSync(new URL(`../database/migrations/${file}`,import.meta.url),'utf8'));
   await client.query("COMMIT");console.log(`DOCX template version migration applied to ${schema}.`);
 }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();await pool.end();}

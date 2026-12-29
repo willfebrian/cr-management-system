@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Upload, FileCheck, History, Edit2 } from "lucide-react";
-import type { DocxTemplateKind, DocxTemplateVersion, DocxTemplateUsage } from "../../../shared/docxTemplateTypes";
+import { DOCX_TEMPLATE_KINDS, type DocxTemplateKind, type DocxTemplateVersion, type DocxTemplateUsage } from "../../../shared/docxTemplateTypes";
 import { fetchDocxVersions, uploadDocxTemplate, changeDocxVersion, docxVersionDownloadUrl, fetchDocxVersionUsage } from "../../api";
 import { DocxTemplateEditor, TEMPLATE_CONFIG } from "../DocxTemplateEditor";
 import "../../styles/docx-versions.css";
 import { DocxTemplateDialog as Modal } from "./DocxTemplateDialog";
 
-const kinds = ["single", "project", "user"] as const;
-const titles = {single:"Single Issue CR Transport Form",project:"Project Group CR Transport Form",user:"CR User Form (Business Request)"};
+const kinds = DOCX_TEMPLATE_KINDS;
+const titles = {single:"Single Issue CR Transport Form",project:"Project Group CR Transport Form",user:"CR User Form (Business Request)",uat:"UAT Form (User Acceptance Test)"};
 const name = (v: DocxTemplateVersion) => v.version === 0 ? "System Default" : `v${v.version}`;
 const displayDate = (s: string | null) => s ? new Intl.DateTimeFormat("en-GB", {timeZone:"Asia/Jakarta",dateStyle:"medium",timeStyle:"short"}).format(new Date(s))+" WIB" : "—";
 const wibInput = (s = new Date().toISOString()) => new Date(Date.parse(s)+7*3600000).toISOString().slice(0,16);

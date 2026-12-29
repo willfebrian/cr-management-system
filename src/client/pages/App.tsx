@@ -9,9 +9,9 @@ import type { PermissionKey } from "../../shared/permissions";
 import { applyCustomStatusColors } from "../utils/tagColors";
 import { applyCustomFontSize, getActiveAppearanceKey } from "../utils/fontSize";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { AlertTriangle, BarChart3, Ban, Calendar, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, Copy, Database, ExternalLink, FileOutput, FileSearch, FileText, FolderKanban, GitPullRequest, KeyRound, LayoutGrid, Link as LinkIcon, Loader2, LogIn, LogOut, Mail, Moon, MoreVertical, PencilLine, Plus, RefreshCw, Save, Search, ShieldCheck, Sliders, Sparkles, Sun, Tag, Trash2, Unlock, User, Users, X, XCircle } from "lucide-react";
+import { AlertTriangle, BarChart3, Ban, Calendar, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, ClipboardList, Copy, Database, ExternalLink, FileOutput, FileSearch, FileText, FolderKanban, GitPullRequest, KeyRound, LayoutGrid, Link as LinkIcon, Loader2, LogIn, LogOut, Mail, Moon, MoreVertical, PencilLine, Plus, RefreshCw, Save, Search, ShieldCheck, Sliders, Sparkles, Sun, Tag, Trash2, Unlock, User, Users, X, XCircle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, fetchAdminSettings, fetchAdminPeople, fetchAuthMode, fetchCrDetail, fetchCrList, fetchCrOwnerOptions, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
+import { cancelIssue as cancelIssueRequest, deleteIssue as deleteIssueRequest, downloadCrTransportBatch, downloadCrTransportTemplate, downloadUserCrTemplate, downloadUatTemplate, fetchAdminSettings, fetchAdminPeople, fetchAuthMode, fetchCrDetail, fetchCrList, fetchCrOwnerOptions, fetchDashboard, fetchGlpiPrefillActors, fetchGlpiTicketDetail, fetchIssueDetail, fetchIssueList, fetchIssueTemplate, fetchNextIssueNumber, fetchNextSubIssueNumber, fetchStatusTrend, fetchSystems, fetchSapSystems, fetchValueHelp, registerIssuePeople, saveIssue, syncCr, validateIssuePeople, fetchCurrentUser, fetchIssueReminderPreview, sendIssueReminder, draftIssueReminderWithAi, login, logout, changePassword, searchOutlookEmail, generateAnalysis, type ReminderAction, type IssueReminderInput, type OutlookSearchEmailResult, type AuthUser, type CrFilters, type IssueFilters, type IssuePersonCheck, type IssuePersonRegistration, type IssueSavePayload, type SyncCrOptions, type SyncCrResult, type ValueHelpKind, type GlpiTicketDetail, type AdminPersonRow, type SapSystemRow } from "../api";
 import { buildGlpiPrefillSubmission, formatGlpiOpeningDate, submitGlpiPrefill } from "../glpiPrefill";
 import { runTemplatePreviewAction } from "../templatePreviewActions";
 import { buildTemplateClipboardPayload } from "../templateClipboard";
@@ -4043,6 +4043,14 @@ export function App() {
                 setError(err instanceof Error ? err.message : String(err));
               }
             }}
+            onGenerateUatForm={async (issueId) => {
+              setError("");
+              try {
+                await downloadUatTemplate(issueId);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
+            }}
             selectedBatchIssueIds={selectedBatchIssueIds}
             onSelectedBatchIssueIdsChange={setSelectedBatchIssueIds}
             onDownloadCrForms={async (issueIds) => {
@@ -5409,6 +5417,7 @@ function IssueDisplay({
   onSendReminder,
   onGenerateCrForm,
   onGenerateUserCrForm,
+  onGenerateUatForm,
   selectedBatchIssueIds,
   onSelectedBatchIssueIdsChange,
   onDownloadCrForms,
@@ -5434,6 +5443,7 @@ function IssueDisplay({
   onSendReminder?: (id: number) => void;
   onGenerateCrForm: (id: number) => void;
   onGenerateUserCrForm?: (id: number) => void;
+  onGenerateUatForm: (id: number) => void;
   selectedBatchIssueIds: Set<number>;
   onSelectedBatchIssueIdsChange: (ids: Set<number>) => void;
   onDownloadCrForms: (ids: number[]) => Promise<void>;
@@ -5801,6 +5811,16 @@ function IssueDisplay({
                                       <FileOutput size={14} /> Generate CR User Form
                                     </button>
                                     <button
+                                      type="button" disabled={!allowed("issue.generate_cr_user_form")}
+                                      onClick={() => {
+                                        setRowMenuOpenId(null);
+                                        setRowMenuPos(null);
+                                        onGenerateUatForm(issue.id);
+                                      }}
+                                    >
+                                      <ClipboardCheck size={14} /> Generate UAT Form
+                                    </button>
+                                    <button
                                       type="button" disabled={!allowed("issue.cancel_delete") || issue.issue_status === "cancelled"}
                                       onClick={() => {
                                         setRowMenuOpenId(null);
@@ -5872,6 +5892,9 @@ function IssueDisplay({
                       </button> : null}
                       {allowed("issue.generate_cr_user_form") ? <button type="button" onClick={() => { setDetailMenuOpen(false); if (onGenerateUserCrForm) onGenerateUserCrForm(selectedIssue.id); else onGenerateCrForm(selectedIssue.id); }}>
                         <FileOutput size={15} /> Generate CR User Form
+                      </button> : null}
+                      {allowed("issue.generate_cr_user_form") ? <button type="button" onClick={() => { setDetailMenuOpen(false); onGenerateUatForm(selectedIssue.id); }}>
+                        <ClipboardCheck size={15} /> Generate UAT Form
                       </button> : null}
                     </>
                   )}
@@ -6750,7 +6773,7 @@ function IssueEditor({
     }
   }
 
-  const [templateBusy, setTemplateBusy] = useState<"" | "email" | "ticket" | "reminder" | "cr-transport" | "cr-user">("");
+  const [templateBusy, setTemplateBusy] = useState<"" | "email" | "ticket" | "reminder" | "uat" | "cr-transport" | "cr-user">("");
   const [generateMenuOpen, setGenerateMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [missingPeople, setMissingPeople] = useState<IssuePersonCheck[]>([]);
@@ -7180,6 +7203,27 @@ function IssueEditor({
     } catch (err) {
       setTemplatePreview({
         title: "Generate CR User Form",
+        body: err instanceof Error ? err.message : String(err)
+      });
+    } finally {
+      setTemplateBusy("");
+    }
+  }
+
+  async function generateUatTemplate() {
+    if (!detail?.issue?.id) {
+      setTemplatePreview({
+        title: "Generate UAT Form",
+        body: "Save issue terlebih dahulu sebelum generate UAT Form."
+      });
+      return;
+    }
+    setTemplateBusy("uat");
+    try {
+      await downloadUatTemplate(detail.issue.id);
+    } catch (err) {
+      setTemplatePreview({
+        title: "Generate UAT Form",
         body: err instanceof Error ? err.message : String(err)
       });
     } finally {
@@ -7834,6 +7878,10 @@ function IssueEditor({
                           setGenerateMenuOpen(false);
                           generateUserCrTemplate();
                         }}><FileOutput size={15} /> CR User Form</button> : null}
+                        {canIssue("issue.generate_cr_user_form") ? <button type="button" onClick={() => {
+                          setGenerateMenuOpen(false);
+                          generateUatTemplate();
+                        }}><ClipboardCheck size={15} /> UAT Form</button> : null}
                       </>
                     ) : null}
                   </div>

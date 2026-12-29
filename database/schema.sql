@@ -416,8 +416,10 @@ CREATE TABLE IF NOT EXISTS cr_documents (
 CREATE INDEX IF NOT EXISTS idx_cr_documents_transport
   ON cr_documents(sap_system_code, trkorr, created_at DESC, id DESC);
 
-ALTER TABLE cr_documents ADD COLUMN IF NOT EXISTS document_kind TEXT
-  CHECK (document_kind IN ('cr_transport', 'cr_user'));
+ALTER TABLE cr_documents ADD COLUMN IF NOT EXISTS document_kind TEXT;
+ALTER TABLE cr_documents DROP CONSTRAINT IF EXISTS cr_documents_document_kind_check;
+ALTER TABLE cr_documents ADD CONSTRAINT cr_documents_document_kind_check
+  CHECK (document_kind IN ('cr_user', 'cr_transport', 'uat'));
 
 -- Immutable relationship history. One SAP CR may be active on multiple Issues.
 CREATE TABLE IF NOT EXISTS issue_cr_link_history (
@@ -1142,3 +1144,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS docx_issue_assignment_unique
   ON docx_template_assignments(kind, issue_id) WHERE issue_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS docx_project_assignment_unique
   ON docx_template_assignments(kind, project_id) WHERE project_id IS NOT NULL;
+-- UAT form templates: widen the kind checks created with the original tables.
+ALTER TABLE docx_template_versions DROP CONSTRAINT IF EXISTS docx_template_versions_kind_check;
+ALTER TABLE docx_template_versions ADD CONSTRAINT docx_template_versions_kind_check
+  CHECK (kind IN ('single','project','user','uat'));
+ALTER TABLE docx_template_assignments DROP CONSTRAINT IF EXISTS docx_template_assignments_kind_check;
+ALTER TABLE docx_template_assignments ADD CONSTRAINT docx_template_assignments_kind_check
+  CHECK (kind IN ('single','project','user','uat'));
+ALTER TABLE docx_template_assignments DROP CONSTRAINT IF EXISTS docx_template_assignments_check;
+ALTER TABLE docx_template_assignments ADD CONSTRAINT docx_template_assignments_check
+  CHECK ((kind = 'project' AND project_id IS NOT NULL AND issue_id IS NULL)
+    OR (kind IN ('single','user','uat') AND issue_id IS NOT NULL AND project_id IS NULL));

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { requirePermission } from "../auth/middleware.js";
+import { DOCX_TEMPLATE_KINDS } from "../../shared/docxTemplateTypes.js";
 import { DocxVersionError, templateKind, listTemplateVersions, uploadTemplateVersion, updateTemplateVersion, downloadTemplateVersion, templateUsage } from "../templates/docxVersionService.js";
 export const docxVersionRoutes = Router();
 docxVersionRoutes.use(requirePermission("settings.templates"));
@@ -9,7 +10,7 @@ const wrap = (fn:(req:Request,res:Response)=>Promise<void>) => (req:Request,res:
 function id(req:Request){const n=Number(req.params.id);if(!Number.isSafeInteger(n)||n<=0)throw new DocxVersionError(400,"Invalid version ID.");return n;}
 docxVersionRoutes.get("/info",wrap(async(_req,res)=>{
   const result: Record<string,unknown>={};
-  for(const kind of ["single","project","user"] as const){
+  for(const kind of DOCX_TEMPLATE_KINDS){
     const versions=await listTemplateVersions(kind),custom=versions.filter(v=>v.version>0&&!v.deletedAt),latest=custom[0]||versions.find(v=>v.version===0)!;
     result[kind]={isCustom:custom.length>0,exists:true,sizeBytes:latest.sizeBytes,updatedAt:latest.uploadedAt};
   }

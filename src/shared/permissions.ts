@@ -27,7 +27,7 @@ export const PERMISSION_CATALOG = [
   { key: "issue.generate_glpi_template", label: "Generate GLPI Ticket Template", group: "Issue", requires: ["issue.view"] },
   { key: "issue.create_glpi_ticket", label: "Open Create Ticket in GLPI", group: "Issue", requires: ["issue.generate_glpi_template"] },
   { key: "issue.generate_cr_transport_form", label: "Generate CR Transport Form", group: "Issue", requires: ["issue.view"] },
-  { key: "issue.generate_cr_user_form", label: "Generate CR User Form", group: "Issue", requires: ["issue.view"] },
+  { key: "issue.generate_cr_user_form", label: "Generate CR User Form & UAT Form", group: "Issue", requires: ["issue.view"] },
   { key: "issue.reminder", label: "Send Reminder Email", group: "Issue", requires: ["issue.view"] },
   { key: "project.view", label: "View Projects", group: "Project" },
   { key: "project.create", label: "Create Project", group: "Project", requires: ["project.view"] },

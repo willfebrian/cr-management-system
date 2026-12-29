@@ -741,17 +741,17 @@ export async function fetchAuditLogs(filters: ActivityLogFilters = {}): Promise<
 export * from "./api/projectApi.js";
 
 export type DocxTemplateMeta = { isCustom: boolean; exists: boolean; sizeBytes: number; updatedAt: string | null };
-export type DocxTemplatesInfo = { single: DocxTemplateMeta; project: DocxTemplateMeta; user: DocxTemplateMeta };
+export type DocxTemplatesInfo = { single: DocxTemplateMeta; project: DocxTemplateMeta; user: DocxTemplateMeta; uat: DocxTemplateMeta };
 
 export async function fetchDocxTemplatesInfo(): Promise<DocxTemplatesInfo> {
   return fetchJson("/api/admin/docx-templates/info");
 }
 
-export function downloadDocxTemplateUrl(type: "single" | "project" | "user"): string {
+export function downloadDocxTemplateUrl(type: import("../shared/docxTemplateTypes").DocxTemplateKind): string {
   return `/api/admin/docx-templates/${type}/download`;
 }
 
-export async function uploadDocxTemplate(type: "single" | "project" | "user", file: File, effectiveFrom: string, notes = ""): Promise<{ ok: boolean; message: string }> {
+export async function uploadDocxTemplate(type: import("../shared/docxTemplateTypes").DocxTemplateKind, file: File, effectiveFrom: string, notes = ""): Promise<{ ok: boolean; message: string }> {
   const reader = new FileReader();
   const base64: string = await new Promise((resolve, reject) => {
     reader.onload = () => resolve(reader.result as string);
@@ -765,19 +765,27 @@ export async function uploadDocxTemplate(type: "single" | "project" | "user", fi
   });
 }
 
-export async function resetDocxTemplate(type: "single" | "project" | "user"): Promise<{ ok: boolean; message: string }> {
+export async function resetDocxTemplate(type: import("../shared/docxTemplateTypes").DocxTemplateKind): Promise<{ ok: boolean; message: string }> {
   return fetchJson(`/api/admin/docx-templates/${type}/reset`, { method: "POST" });
 }
 
-export async function downloadUserCrTemplate(issueId: number) {
-  const response = await fetch(`/api/issues/${issueId}/templates/cr-user`, { credentials: "include" });
+export function downloadUserCrTemplate(issueId: number) {
+  return downloadIssueForm(issueId, "cr-user", "CR User Form");
+}
+
+export function downloadUatTemplate(issueId: number) {
+  return downloadIssueForm(issueId, "uat", "UAT Form");
+}
+
+async function downloadIssueForm(issueId: number, form: "cr-user" | "uat", label: string) {
+  const response = await fetch(`/api/issues/${issueId}/templates/${form}`, { credentials: "include" });
   if (!response.ok) {
     const json = await response.json().catch(() => ({}));
-    throw new Error(json.message || "Failed to generate CR User Form document.");
+    throw new Error(json.message || `Failed to generate ${label} document.`);
   }
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") || "";
-  let filename = `CR User Form ${issueId}.docx`;
+  let filename = `${label} ${issueId}.docx`;
   const match = disposition.match(/filename\*=UTF-8''([^;]+)|filename="([^"]+)"|filename=([^;]+)/i);
   if (match) {
     const raw = match[1] || match[2] || match[3];

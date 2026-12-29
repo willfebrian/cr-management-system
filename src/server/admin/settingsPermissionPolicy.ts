@@ -8,7 +8,7 @@ export function settingPermission(key: string): PermissionKey | null {
   if (appearanceKeys.has(key) || /^status_color_[a-z0-9_]+_(bg|text|border)$/.test(key)) return "settings.appearance";
   if (generalKeys.has(key)) return "settings.general";
   if (aiKeys.has(key)) return "settings.ai";
-  if (/^template_body_(email|glpi)$/.test(key) || /^filename_pattern_(cr_transport|project_cr_transport|cr_user)$/.test(key)) return "settings.templates";
+  if (/^template_body_(email|glpi)$/.test(key) || /^filename_pattern_(cr_transport|project_cr_transport|cr_user|uat)$/.test(key)) return "settings.templates";
   return null;
 }
 

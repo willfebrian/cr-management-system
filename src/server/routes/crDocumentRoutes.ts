@@ -57,7 +57,7 @@ export function createCrDocumentRoutes(fromIssue: boolean) {
     try {
       const kind = req.query.kind;
       if (typeof kind !== "string" || !Object.hasOwn(CR_DOCUMENT_KINDS, kind)) {
-        return res.status(400).json({ message: "Choose CR Transport or CR User." });
+        return res.status(400).json({ message: `Choose a document type: ${Object.values(CR_DOCUMENT_KINDS).join(", ")}.` });
       }
       const filename = typeof req.query.filename === "string" ? req.query.filename.trim() : "";
       if (!filename || filename.length > 255 || /[\\/\u0000-\u001f\u007f]/.test(filename)) {

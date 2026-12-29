@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {randomBytes} from "node:crypto";
 import pg from "pg";
 import dotenv from "dotenv";
-test("PostgreSQL: all three kinds retain first-generation versions across retroactive uploads, schedule edits, deletion and concurrent generation",{skip:process.env.DOCX_TEST_DB!=="true"},async()=>{
+test("PostgreSQL: all kinds retain first-generation versions across retroactive uploads, schedule edits, deletion and concurrent generation",{skip:process.env.DOCX_TEST_DB!=="true"},async()=>{
   dotenv.config({quiet:true});
   const schema="docx_test_"+randomBytes(6).toString("hex");
   const bootstrap=new pg.Pool(process.env.DATABASE_URL?{connectionString:process.env.DATABASE_URL}:{host:process.env.PGHOST,port:Number(process.env.PGPORT||5432),database:process.env.PGDATABASE,user:process.env.PGUSER,password:process.env.PGPASSWORD});
@@ -19,11 +19,12 @@ test("PostgreSQL: all three kinds retain first-generation versions across retroa
       INSERT INTO issue_headers SELECT n,n,'01','2026-12-07T10:00:00+07:00','2026-12-17T09:00:00+07:00' FROM generate_series(1,15) n;
       INSERT INTO project_headers SELECT n,'P-'||n,'2026-12-07T10:00:00+07:00' FROM generate_series(1,15) n;`);
     const ddl=fs.readFileSync(new URL('../database/migrations/20261217_docx_template_versions.sql',import.meta.url),'utf8');await connection.query(ddl);await connection.query(ddl);
+    const uatDdl=fs.readFileSync(new URL('../database/migrations/20261229_uat_form_template.sql',import.meta.url),'utf8');await connection.query(uatDdl);await connection.query(uatDdl);
     process.env.PGSCHEMA=schema;
     const service=await import('../src/server/templates/docxVersionService.js');appPool=(await import('../src/server/db/pool.js')).pool;
     const content=fs.readFileSync('templates/cr_transport/cr_transport.docx');
     const input=(date:string)=>({contentBase64:content.toString('base64'),filename:'sample.docx',effectiveFrom:date});
-    for(const kind of ['single','user','project'] as const){
+    for(const kind of ['single','user','uat','project'] as const){
       await service.listTemplateVersions(kind);
       // Ignore any local legacy fixture when selecting an explicit test date.
       const first=await service.uploadTemplateVersion(kind,input('2026-12-01T00:00:00+07:00'),'tester');

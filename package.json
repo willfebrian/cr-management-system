@@ -37,7 +37,7 @@
     "test:modules": "tsx --test scripts/module-domain.test.ts scripts/module-repository.test.ts scripts/module-routes.test.ts scripts/issue-module-assignment.test.ts scripts/module-master-ui.test.tsx scripts/issue-module-picker.test.tsx scripts/issue-module-filter.test.ts scripts/issue-module-export.test.ts scripts/issue-module-report-ui.test.tsx scripts/module-postgres.test.ts scripts/issue-module-form.test.ts scripts/module-client-recovery.test.ts && tsx --test scripts/cr-module-postgres.test.ts",
     "cr:classify-modules": "tsx scripts/classify-cr-modules.ts",
     "cr:classify-modules:apply": "tsx scripts/classify-cr-modules.ts --apply",
-    "test:templates": "tsx --test scripts/docx-version-policy.test.ts scripts/docx-version-postgres.test.ts scripts/project-cr-transport-document.test.ts",
+    "test:templates": "tsx --test scripts/docx-version-policy.test.ts scripts/uat-form.test.ts scripts/cr-documents.test.ts scripts/docx-version-postgres.test.ts scripts/project-cr-transport-document.test.ts",
     "db:migrate-docx-versions": "node scripts/migrate-docx-versions.mjs"
   },
   "dependencies": {

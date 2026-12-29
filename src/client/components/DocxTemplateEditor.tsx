@@ -3,9 +3,10 @@ import { ArrowLeft, FileText, Loader2, Save, Search, Tags, X } from "lucide-reac
 import { DocxEditor, type DocxEditorRef } from "@docx-editor.dev/react";
 import "@docx-editor.dev/react/styles.css";
 import { DocxTemplateDialog } from "./settings/DocxTemplateDialog";
+import type { DocxTemplateKind } from "../../shared/docxTemplateTypes";
 import { downloadDocxTemplateUrl, docxVersionDownloadUrl } from "../api";
 
-export type DocxTemplateType = "single" | "project" | "user";
+export type DocxTemplateType = DocxTemplateKind;
 
 type DocxTemplateEditorProps = {
   type: DocxTemplateType;
@@ -40,6 +41,16 @@ export const TEMPLATE_CONFIG: Record<DocxTemplateType, { title: string; filename
       { label: "People", tags: ["[Fullname Examiner]", "[Fullname Evaluator]", "[Transporter]", "[Manager Requester]", "[IT Manager]"] },
       { label: "Estimate and effects", tags: ["[ESTIMATED_PERSONS]", "[ESTIMATED_DAYS]", "[Resource Estimate]", "[Effects]"] },
       { label: "Dates", tags: ["[DATE_DEV]", "[DATE_QA]", "[DATE_PRD]", "[Date]"] }
+    ]
+  },
+  uat: {
+    title: "UAT Form (User Acceptance Test)",
+    filename: "uat.docx",
+    groups: [
+      { label: "Issue and CR", tags: ["[ISSUE_NAME]", "[ISSUE_KEY]", "[CR SAP]", "[CR SAP Description]", "[GLPI No]", "[Module Name]", "[Module Code]", "[Transaction Code]"] },
+      { label: "Prepared by", tags: ["[Prepared By 1]", "[Prepared By 2]", "[Prepared By 3]", "[Prepared Team 1]", "[Prepared Team 2]", "[Prepared Team 3]"] },
+      { label: "Approved by", tags: ["[Approved By 1]", "[Approved By 2]", "[Approved By 3]", "[Approved By 4]"] },
+      { label: "Dates", tags: ["[QA Tested Date (DD.MM.YYYY)]"] }
     ]
   }
 };

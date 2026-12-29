@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, Eye, FileImage, FileText, FolderOpen, Loader2, Upload, X } from "lucide-react";
-import { CR_DOCUMENT_KINDS, CR_DOCUMENT_MAX_BYTES, CR_DOCUMENT_UPLOAD_MEDIA_TYPE, type CrDocument, type CrDocumentKind } from "../../../shared/crDocuments";
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, Eye, FileImage, FileText, Loader2, Upload, X } from "lucide-react";
+import { CR_DOCUMENT_KINDS, CR_DOCUMENT_MAX_BYTES, CR_DOCUMENT_UPLOAD_MEDIA_TYPE, groupCrDocuments, type CrDocument, type CrDocumentKind } from "../../../shared/crDocuments";
 import { fetchCrDocumentPreview, fetchCrDocuments, uploadCrDocument } from "../../api";
 
 type Transport = { sap_system_code?: string; trkorr: string };
@@ -66,6 +66,8 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [url, reload]);
+
+  const groups = groupCrDocuments(documents);
 
   function chooseFile(file: File) {
     setUploadedName("");
@@ -167,42 +169,45 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
         <p role="alert">{loadError}</p>
         <button type="button" className="cr-document-button" onClick={() => setReload(current => current + 1)}>Retry</button>
       </div>
-    ) : documents.length === 0 ? (
-      <div className="cr-document-empty"><FolderOpen size={17} aria-hidden="true" /> <p>No documents uploaded yet.</p></div>
-    ) : (
-      <ul className="cr-document-list" aria-label="Uploaded documents">
-        {documents.map(document => {
-          const fileUrl = `${url}/${document.id}`;
-          const isPdf = document.mediaType === "application/pdf";
-          return <li key={document.id}>
-            <div className="cr-document-row">
-              <span className="cr-document-icon" aria-hidden="true">{isPdf ? <FileText size={19} /> : <FileImage size={19} />}</span>
-              <div className="cr-document-file-copy">
-                <button type="button" className="cr-document-filename" aria-haspopup="dialog" onClick={() => setPreviewDocument(document)}>
-                  {document.filename}
-                </button>
-                <div className="cr-document-metadata">
-                  {document.kind && <span className="cr-document-type">{CR_DOCUMENT_KINDS[document.kind]}</span>}
-                  <span>{formatSize(document.sizeBytes)}</span>
-                  <time dateTime={document.createdAt}>{documentDate.format(new Date(document.createdAt))}</time>
-                  <span>By {document.uploadedBy}</span>
+    ) : groups.map(group => (
+      <section key={group.label} className="cr-document-group" aria-label={`${group.label} documents`}>
+        <h4>
+          {group.label}
+          <span className="cr-document-count">{group.documents.length}</span>
+        </h4>
+        {group.documents.length === 0 ? <p className="cr-document-missing">No document yet</p> : <ul className="cr-document-list">
+          {group.documents.map(document => {
+            const fileUrl = `${url}/${document.id}`;
+            const isPdf = document.mediaType === "application/pdf";
+            return <li key={document.id}>
+              <div className="cr-document-row">
+                <span className="cr-document-icon" aria-hidden="true">{isPdf ? <FileText size={19} /> : <FileImage size={19} />}</span>
+                <div className="cr-document-file-copy">
+                  <button type="button" className="cr-document-filename" aria-haspopup="dialog" onClick={() => setPreviewDocument(document)}>
+                    {document.filename}
+                  </button>
+                  <div className="cr-document-metadata">
+                    <span>{formatSize(document.sizeBytes)}</span>
+                    <time dateTime={document.createdAt}>{documentDate.format(new Date(document.createdAt))}</time>
+                    <span>By {document.uploadedBy}</span>
+                  </div>
+                </div>
+                <div className="cr-document-actions">
+                  <button type="button" className="cr-document-button" aria-haspopup="dialog" onClick={() => setPreviewDocument(document)}>
+                    <Eye size={15} aria-hidden="true" /> View
+                  </button>
+                  <a className="cr-document-button" href={`${fileUrl}?download=1`} aria-label={`Download ${document.filename}`}>
+                    <Download size={15} aria-hidden="true" /> Download
+                  </a>
                 </div>
               </div>
-              <div className="cr-document-actions">
-                <button type="button" className="cr-document-button" aria-haspopup="dialog" onClick={() => setPreviewDocument(document)}>
-                  <Eye size={15} aria-hidden="true" /> View
-                </button>
-                <a className="cr-document-button" href={`${fileUrl}?download=1`} aria-label={`Download ${document.filename}`}>
-                  <Download size={15} aria-hidden="true" /> Download
-                </a>
-              </div>
-            </div>
-          </li>;
-        })}
-      </ul>
-    )}
+            </li>;
+          })}
+        </ul>}
+      </section>
+    ))}
     {previewDocument && <CrDocumentPreviewDialog
-      document={previewDocument} documents={documents} url={url}
+      document={previewDocument} documents={groups.flatMap(group => group.documents)} url={url}
       onSelect={setPreviewDocument} onClose={() => setPreviewDocument(null)}
     />}
   </div>;
