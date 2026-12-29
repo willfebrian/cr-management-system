@@ -54,3 +54,6 @@ sap/abap/zrfc_transport_request_release/backups/2026-10-15T03-43-36-756Z-DEV_NC-
 sap/abap/zrfc_transport_request_release/backups/2026-10-15T03-43-39-319Z-DEV_AIX-LZFRFCU06.abap
 CR_DATA_CONTINUATION.md
 CR_DATA_MASTER_PROMPT.md
+database/schema.sql
+database/migrations/20261222_cr_object_change_snapshots.sql
+sap/abap/zrfc_cr_smartform_read/ZRFC_CR_SMARTFORM_READ.abap

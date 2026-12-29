@@ -8,6 +8,8 @@ import { pool } from "../db/pool.js";
 import { runCrSync } from "../sync/crSyncRunner.js";
 import { shouldQueueTransportCreateSync, transportCreateSyncOptions } from "../sync/transportRequestSync.js";
 import { getReleaseOperation, startReleaseOperation } from "../sap/transportReleaseOperationService.js";
+import { reviewTransportObject } from "../sap/transportObjectChangeService.js";
+import type { ObjectChangeBaseline } from "../../shared/objectChangeTypes.js";
 
 export const transportReleaseRoutes = Router();
 transportReleaseRoutes.use(requirePermission("transport.release"));
@@ -110,6 +112,16 @@ transportReleaseRoutes.post("/test-run", asyncHandler(async (req, res) => {
   const targetSystem = normalizeTargetSystem(req.body?.targetSystem || "DEV_AIX");
   const result = await testRunRelease(trkorr, targetSystem);
   res.json(result);
+}));
+
+transportReleaseRoutes.post("/object-change", asyncHandler(async (req, res) => {
+  const { trkorr, task, pgmid, objectType, objectName, targetSystem, baseline = "sap" } = req.body || {};
+  if (![trkorr, task, pgmid, objectType, objectName, targetSystem].every(value => typeof value === "string" && value.trim())
+    || !["sap", "snapshot", "QA", "PRD"].includes(baseline)) {
+    res.status(400).json({ message: "A transport, task, SAP object, target system and valid baseline are required." });
+    return;
+  }
+  res.json(await reviewTransportObject({ trkorr, task, pgmid, objectType, objectName, targetSystem, baseline: baseline as ObjectChangeBaseline }));
 }));
 
 /**
