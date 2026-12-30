@@ -31,7 +31,7 @@ const inventory = {
   "projectRoutes.ts": [
     ["get", "/", "project.view"], ["get", "/issue-options", "project.view"], ["get", "/owner-options", "project.view"],
     ["get", "/:id/cr-transport-readiness", "project.documents"], ["get", "/:id/cr-transport-document", "project.documents"],
-    ["get", "/:id", "project.view"], ["post", "/", "project.create project.edit"], ["put", "/:id", "project.edit"],
+    ["get", "/:id", "project.view"], ["post", "/", "project.create project.edit"], ["put", "/:id", "project.edit"], ["put", "/issue-assignment/:issueId", "project.edit"],
     ["post", "/:id/cancel", "project.cancel_delete"], ["delete", "/:id", "project.cancel_delete"]
   ],
   "projectDocumentRoutes.ts": [

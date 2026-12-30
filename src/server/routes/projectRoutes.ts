@@ -18,6 +18,7 @@ type ProjectRepositoryContract = Pick<
   | "searchProjectIssueOptions"
   | "searchProjectOwners"
   | "saveProject"
+  | "assignIssueProject"
   | "cancelProject"
   | "deleteProject"
 >;
@@ -93,6 +94,26 @@ export function createProjectRoutes(dependencies: ProjectRouteDependencies) {
       ipAddress: req.ip
     });
     res.status(201).json(result);
+  }));
+
+  routes.put("/issue-assignment/:issueId", requirePermission("project.edit"), handle(async (req, res) => {
+    const projectId = req.body?.projectId;
+    if (projectId !== null && !numberValue(projectId)) throw new ProjectRepositoryError("Choose a Project");
+    const result = await repository.assignIssueProject(Number(req.params.issueId), projectId === null ? null : Number(projectId), req.authUser!);
+    const { issueKey, project, previousProject } = result;
+    if (project?.id !== previousProject?.id) {
+      await recordActivityLog({
+        activityType: "project",
+        action: "assign_issue_project",
+        username: req.authUser?.username || "system",
+        userId: req.authUser?.id || null,
+        description: !project ? `Removed Issue ${issueKey} from ${previousProject!.key}`
+          : previousProject ? `Moved Issue ${issueKey} from ${previousProject.key} to ${project.key}`
+          : `Assigned Issue ${issueKey} to ${project.key}`,
+        ipAddress: req.ip
+      });
+    }
+    res.json(result);
   }));
 
   routes.put("/:id", requirePermission("project.edit"), handle(async (req, res) => {

@@ -1,4 +1,5 @@
 import type {
+  IssueProjectAssignment,
   ProjectDetail,
   ProjectFilters,
   ProjectIssueOption,
@@ -33,6 +34,14 @@ export async function saveProject(payload: ProjectSavePayload): Promise<ProjectD
     method: isUpdate ? "PUT" : "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
+  });
+}
+
+export async function assignIssueProject(issueId: number, projectId: number | null): Promise<IssueProjectAssignment> {
+  return fetchProjectJson(`/api/projects/issue-assignment/${issueId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ projectId })
   });
 }
 

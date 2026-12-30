@@ -28,6 +28,7 @@ import { UserManagementWorkspace } from "../components/users/UserManagementWorks
 import {IssueModuleSummary} from "../components/modules/IssueModuleSummary";
 import {moduleIdsFromModules} from "../components/modules/moduleSelection";
 import { DocumentCoverageBadges, ProjectBadge } from "../components/projects/ProjectBadge";
+import { AssignProjectDialog, type AssignableIssue } from "../components/projects/AssignProjectDialog";
 import { ProjectFilter } from "../components/projects/ProjectFilter";
 import {ModuleReportFilters} from "../components/modules/ModuleReportFilters";
 import {IssueModulesField} from "../components/modules/IssueModulesField";
@@ -4025,6 +4026,12 @@ export function App() {
             onSelect={setSelectedIssueId}
             onCloseDetail={() => setSelectedIssueId(null)}
             onOpenProject={can(authUser, "project.view") ? openProject : undefined}
+            onProjectAssigned={(issueId, message) => {
+              showToast("success", message);
+              const failed = (err: unknown) => showToast("error", err instanceof Error ? err.message : String(err));
+              if (selectedIssueId === issueId) fetchIssueDetail(issueId).then(setIssueDetail).catch(failed);
+              loadIssues(issueFilters, { preserveSelection: true }).catch(failed);
+            }}
             onChangeIssue={(issueId, item) => {
               setChangeIssueInitialId(issueId);
               setChangeIssueInitialAction("");
@@ -5442,6 +5449,7 @@ function IssueDisplay({
   onSelect,
   onCloseDetail,
   onOpenProject,
+  onProjectAssigned,
   onChangeIssue,
   onIssueAction,
   canSendReminder = false,
@@ -5469,6 +5477,7 @@ function IssueDisplay({
   onSelect: (value: number) => void;
   onCloseDetail: () => void;
   onOpenProject?: (project: ProjectReference) => void;
+  onProjectAssigned: (issueId: number, message: string) => void;
   onChangeIssue: (id: number, item?: IncompleteItem | null) => void;
   onIssueAction: (id: number, action: "cancel" | "delete") => void;
   canSendReminder?: boolean;
@@ -5505,6 +5514,10 @@ function IssueDisplay({
   const hasDetail = Boolean(selectedId && selectedIssue);
   const canGenerateCrForm = Boolean(detail?.crLinks?.length);
   const allowed = (key: PermissionKey) => accessUser ? can(accessUser, key) : true;
+  const canAssignProject = allowed("project.edit") && allowed("project.view");
+  const [assigningIssue, setAssigningIssue] = useState<AssignableIssue | null>(null);
+  const assignProject = (issue: IssueRow) => setAssigningIssue({ id: issue.id, key: issue.issue_key, name: issue.issue_name, project: issue.project });
+  const detailProject = detail?.issue?.id === selectedIssue?.id ? detail?.issue?.project : selectedIssue?.project;
   const primaryGlpiTicket = detail?.glpi?.find((ticket) => ticket.is_primary)?.ticket_number
     ?? detail?.glpi?.[0]?.ticket_number
     ?? selectedIssue?.primary_glpi_ticket;
@@ -5824,6 +5837,12 @@ function IssueDisplay({
                                       <PencilLine size={14} /> Change Issue
                                     </button>
                                     <button
+                                      type="button" disabled={!canAssignProject || issue.issue_status === "cancelled"}
+                                      onClick={() => { setRowMenuOpenId(null); setRowMenuPos(null); assignProject(issue); }}
+                                    >
+                                      <FolderKanban size={14} /> {issue.project ? "Change Project" : "Assign to Project"}
+                                    </button>
+                                    <button
                                       type="button" disabled={!allowed("issue.generate_cr_transport_form")}
                                       onClick={() => {
                                         setRowMenuOpenId(null);
@@ -5899,8 +5918,16 @@ function IssueDisplay({
         </section>
       </div>
 
+      {assigningIssue && <AssignProjectDialog
+        issue={assigningIssue}
+        onClose={() => setAssigningIssue(null)}
+        onAssigned={({ issueKey, project, previousProject }) => {
+          setAssigningIssue(null);
+          onProjectAssigned(assigningIssue.id, project ? `Issue ${issueKey} is now part of ${project.key}.` : `Issue ${issueKey} was removed from ${previousProject?.key || "its Project"}.`);
+        }}
+      />}
       <UIModal
-        isOpen={hasDetail}
+        isOpen={hasDetail && !assigningIssue}
         onClose={onCloseDetail}
         title={selectedIssue?.issue_key || "Issue Detail"}
         titleBadge={selectedIssue ? <Status value={selectedIssue.issue_status} /> : null}
@@ -5921,6 +5948,9 @@ function IssueDisplay({
                 <div className="detail-action-menu-list" style={{ right: 0, top: "100%", marginTop: "4px" }}>
                   {allowed("issue.edit") ? <button type="button" onClick={() => { setDetailMenuOpen(false); onCloseDetail(); onChangeIssue(selectedIssue.id); }}>
                     <PencilLine size={15} /> Change Issue
+                  </button> : null}
+                  {canAssignProject ? <button type="button" disabled={selectedIssue.issue_status === "cancelled"} onClick={() => { setDetailMenuOpen(false); assignProject({ ...selectedIssue, project: detailProject }); }}>
+                    <FolderKanban size={15} /> {detailProject ? "Change Project" : "Assign to Project"}
                   </button> : null}
                   {canGenerateCrForm && (
                     <>
@@ -5958,7 +5988,10 @@ function IssueDisplay({
         ) : (
           <div className="cr-modal-content-animated" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
             <div className="issue-detail-split"><div className="issue-detail-main">
-{detail?.issue?.project && <p className="issue-detail-project">Part of <ProjectBadge project={detail.issue.project} onOpen={onOpenProject} /></p>}
+{selectedIssue && (detailProject || (canAssignProject && selectedIssue.issue_status !== "cancelled")) && <p className="issue-detail-project">
+  {detailProject ? <>Part of <ProjectBadge project={detailProject} onOpen={onOpenProject} /></> : "Not part of a Project"}
+  {canAssignProject && selectedIssue.issue_status !== "cancelled" && <button type="button" className="issue-project-change" onClick={() => assignProject({ ...selectedIssue, project: detailProject })}>{detailProject ? "Change" : <><FolderKanban size={14} aria-hidden="true" /> Assign to Project</>}</button>}
+</p>}
 <IssueModuleSummary modules={detail?.issue?.modules || []}/>
 <section className="issue-detail-reference"><small>Email subject</small><p>{detail?.issue?.email_subject || "-"}</p><div className="issue-detail-reference-links"><span>GLPI {primaryGlpiTicket ? <a href={glpiUrl(primaryGlpiTicket)} target="_blank" rel="noreferrer">#{primaryGlpiTicket} <ExternalLink size={12} /></a> : "-"}</span><span>CR Helpdesk <strong>{formatCrHelpdeskNumbers(detail) || selectedIssue?.primary_cr_helpdesk_no || "-"}</strong></span></div></section>            {/* Incomplete Warning if any */}
             {detailIncompleteItems.length ? (

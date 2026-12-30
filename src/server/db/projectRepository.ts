@@ -1,6 +1,8 @@
 import type { PoolClient, QueryResultRow } from "pg";
 import type { AuthUser } from "../auth/authService.js";
+import type { ProjectReference } from "../../shared/crDocuments.js";
 import type {
+  IssueProjectAssignment,
   ProjectDetail,
   ProjectFilters,
   ProjectIssue,
@@ -334,46 +336,9 @@ export async function saveProject(payload: ProjectSavePayload, actor: AuthUser):
       normalized.issueIds
     );
 
-    if (removed.length) {
-      await client.query(`
-        UPDATE project_issue_link_history
-        SET relation_status = 'removed',
-            unlinked_by_user_id = $3,
-            unlinked_by_snapshot = $4,
-            unlinked_at = now(),
-            reason = 'Removed through Change Project'
-        WHERE project_id = $1
-          AND issue_id = ANY($2::bigint[])
-          AND relation_status = 'active'
-      `, [projectId, removed, actor.id, actorSnapshot]);
-      await client.query(
-        "DELETE FROM project_issue_links WHERE project_id = $1 AND issue_id = ANY($2::bigint[])",
-        [projectId, removed]
-      );
-    }
-
-    if (added.length) {
-      await client.query(`
-        INSERT INTO project_issue_links (
-          project_id, issue_id, linked_by_user_id, linked_by_snapshot
-        )
-        SELECT $1, selected.issue_id, $3, $4
-        FROM unnest($2::bigint[]) AS selected(issue_id)
-      `, [projectId, added, actor.id, actorSnapshot]);
-      await client.query(`
-        INSERT INTO project_issue_link_history (
-          project_id, issue_id, project_key_snapshot, project_name_snapshot,
-          issue_key_snapshot, issue_name_snapshot, issue_status_snapshot,
-          relation_status, linked_by_user_id, linked_by_snapshot
-        )
-        SELECT $1, issue.id, $3, $4,
-               issue.issue_no::text || '-' || issue.sub_issue_no,
-               issue.issue_name, issue.issue_status,
-               'active', $5, $6
-        FROM issue_headers issue
-        WHERE issue.id = ANY($2::bigint[])
-      `, [projectId, added, projectKey, projectNameSnapshot, actor.id, actorSnapshot]);
-    }
+    const target = { id: projectId!, key: projectKey!, name: projectNameSnapshot };
+    if (removed.length) await unlinkIssues(client, projectId!, removed, actor, "Removed through Change Project");
+    if (added.length) await linkIssues(client, target, added, actor);
 
     if (!previousStatus || previousStatus !== normalized.projectStatus) {
       await client.query(`
@@ -403,6 +368,104 @@ export async function saveProject(payload: ProjectSavePayload, actor: AuthUser):
     client.release();
   }
   return getProjectDetail(projectId!);
+}
+
+/** Puts one Issue in a Project, moves it there from another one, or (null) takes it out. */
+export async function assignIssueProject(issue: number, project: number | null, actor: AuthUser): Promise<IssueProjectAssignment> {
+  const issueId = requireId(issue, "Issue");
+  const projectId = project === null ? null : requireId(project, "Project");
+  const actorSnapshot = actorName(actor);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const owner = async () => (await findActiveProjectForIssue(issueId, client))?.projectId ?? null;
+    const previousId = await owner();
+    // Same lock order as saveProject: Projects first, then the Issue.
+    const { rows: projects } = await client.query(`
+      SELECT id::int AS id, project_key AS key, project_name AS name, project_status
+      FROM project_headers WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE
+    `, [[previousId, projectId].filter((id) => id !== null)]);
+    const { rows: [current] } = await client.query(
+      "SELECT issue_no::text || '-' || sub_issue_no AS key, issue_status FROM issue_headers WHERE id = $1 FOR UPDATE", [issueId]
+    );
+    if (!current) throw new ProjectRepositoryError("Issue not found", 404, "ISSUE_NOT_FOUND");
+    if (await owner() !== previousId) {
+      throw new ProjectRepositoryError("This Issue was just assigned by someone else. Reopen it and try again.", 409, "ISSUE_PROJECT_CONFLICT");
+    }
+    const reference = (id: number | null) => {
+      const row = projects.find((item) => item.id === id);
+      return row ? { id: row.id as number, key: row.key as string, name: row.name as string } : null;
+    };
+    const previous = reference(previousId);
+    const target = reference(projectId);
+    if (projectId !== null && !target) throw new ProjectRepositoryError("Project not found", 404, "PROJECT_NOT_FOUND");
+    if (previousId !== projectId) {
+      if (target && projects.find((item) => item.id === target.id)?.project_status === "cancelled") {
+        throw new ProjectRepositoryError("Cancelled Projects are read-only", 409, "PROJECT_CANCELLED");
+      }
+      if (target && String(current.issue_status || "").toLowerCase() === "cancelled") {
+        throw new ProjectRepositoryError(`Cancelled Issue ${current.key} cannot be added to a Project`, 409, "ISSUE_CANCELLED");
+      }
+      if (previous) await unlinkIssues(client, previous.id, [issueId], actor, target ? `Moved to ${target.key}` : "Removed from Issue detail");
+      if (target) await linkIssues(client, target, [issueId], actor);
+      await client.query(`
+        UPDATE project_headers SET updated_by_user_id = $2, updated_by_snapshot = $3, updated_at = now()
+        WHERE id = ANY($1::bigint[])
+      `, [projects.map((item) => item.id), actor.id, actorSnapshot]);
+    }
+    await client.query("COMMIT");
+    return { issueKey: current.key, project: target, previousProject: previous };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (isUniqueViolation(error)) {
+      throw new ProjectRepositoryError("This Issue was just assigned by someone else. Reopen it and try again.", 409, "ISSUE_PROJECT_CONFLICT");
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function unlinkIssues(client: PoolClient, projectId: number, issueIds: number[], actor: AuthUser, reason: string) {
+  await client.query(`
+    UPDATE project_issue_link_history
+    SET relation_status = 'removed',
+        unlinked_by_user_id = $3,
+        unlinked_by_snapshot = $4,
+        unlinked_at = now(),
+        reason = $5
+    WHERE project_id = $1
+      AND issue_id = ANY($2::bigint[])
+      AND relation_status = 'active'
+  `, [projectId, issueIds, actor.id, actorName(actor), reason]);
+  await client.query(
+    "DELETE FROM project_issue_links WHERE project_id = $1 AND issue_id = ANY($2::bigint[])",
+    [projectId, issueIds]
+  );
+}
+
+async function linkIssues(client: PoolClient, project: ProjectReference, issueIds: number[], actor: AuthUser) {
+  const actorSnapshot = actorName(actor);
+  await client.query(`
+    INSERT INTO project_issue_links (
+      project_id, issue_id, linked_by_user_id, linked_by_snapshot
+    )
+    SELECT $1, selected.issue_id, $3, $4
+    FROM unnest($2::bigint[]) AS selected(issue_id)
+  `, [project.id, issueIds, actor.id, actorSnapshot]);
+  await client.query(`
+    INSERT INTO project_issue_link_history (
+      project_id, issue_id, project_key_snapshot, project_name_snapshot,
+      issue_key_snapshot, issue_name_snapshot, issue_status_snapshot,
+      relation_status, linked_by_user_id, linked_by_snapshot
+    )
+    SELECT $1, issue.id, $3, $4,
+           issue.issue_no::text || '-' || issue.sub_issue_no,
+           issue.issue_name, issue.issue_status,
+           'active', $5, $6
+    FROM issue_headers issue
+    WHERE issue.id = ANY($2::bigint[])
+  `, [project.id, issueIds, project.key, project.name, actor.id, actorSnapshot]);
 }
 
 export async function cancelProject(id: number, reason: string, actor: AuthUser): Promise<ProjectDetail> {
@@ -523,7 +586,7 @@ export async function deleteProject(id: number, actor: AuthUser): Promise<{ ok: 
 
 export async function findActiveProjectForIssue(
   issueId: number,
-  queryable: Pick<typeof pool, "query"> = pool
+  queryable: Pick<typeof pool, "query"> | PoolClient = pool
 ): Promise<{ projectId: number; projectKey: string; projectName: string } | null> {
   const normalizedIssueId = requireId(issueId, "Issue");
   const { rows } = await queryable.query(`

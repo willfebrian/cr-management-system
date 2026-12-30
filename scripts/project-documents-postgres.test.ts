@@ -119,6 +119,33 @@ test("one stored document covers a Project, selected CRs, and merged duplicates"
     const cr = (await listCrRequests({ q: "TRDK2" })).rows[0];
     assert.deepEqual([cr.projects.map((item: any) => item.key), cr.document_coverage.uat], [["PRJ-26001"], 1]);
 
+    // Assign, move and remove one Issue; whole-project documents follow, history is kept.
+    const { createProjectRoutes } = await import("../src/server/routes/projectRoutes.js");
+    const pass: express.RequestHandler = (_req, _res, next) => next();
+    app.use("/assign", createProjectRoutes({ repository: await import("../src/server/db/projectRepository.js"), requireAuth: pass, requireAdmin: pass }));
+    const assign = async (issue: number, projectId: unknown) => {
+      const response = await fetch(`${base}/assign/issue-assignment/${issue}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId }) });
+      return { status: response.status, body: await response.json() as any };
+    };
+    const loose = await addIssue("07", "TRDK7");
+    assert.deepEqual((await assign(loose, project)).body, { issueKey: "26001-07", project: { id: project, key: "PRJ-26001", name: "Project 26001" }, previousProject: null });
+    assert.ok((await names("TRDK7")).includes("uat"));
+    assert.equal((await assign(loose, project)).status, 200);
+    assert.equal((await assign(loose, otherProject)).body.previousProject.key, "PRJ-26001");
+    assert.deepEqual(await names("TRDK7"), []);
+    assert.equal((await assign(loose, null)).body.project, null);
+    assert.equal((await listIssues({ project: String(otherProject) })).total, 1);
+    assert.deepEqual((await db.query("SELECT project_key_snapshot AS key, relation_status AS status, reason FROM project_issue_link_history WHERE issue_id = $1 ORDER BY id", [loose])).rows, [
+      { key: "PRJ-26001", status: "removed", reason: "Moved to PRJ-26002" }, { key: "PRJ-26002", status: "removed", reason: "Removed from Issue detail" }
+    ]);
+    const cancelled = await addIssue("08", "TRDK8", undefined, "cancelled");
+    const closedProject = await addProject(26003);
+    await db.query("UPDATE project_headers SET project_status = 'cancelled', cancelled_at = now(), cancelled_reason = 'x' WHERE id = $1", [closedProject]);
+    assert.deepEqual([
+      (await assign(cancelled, project)).status, (await assign(loose, closedProject)).status, (await assign(loose, 9999)).status,
+      (await assign(9999, project)).status, (await assign(loose, undefined)).status
+    ], [409, 409, 404, 404, 400]);
+
     // Identical files uploaded per CR become one row without changing what each CR shows.
     for (const trkorr of ["TRDK4", "TRDK5", "TRDK6"]) await upload(`/cr/DEV/${trkorr}/documents`, "same", { kind: "cr_user" });
     const { mergeDuplicateCrDocuments } = await import("./merge-duplicate-cr-documents.js");

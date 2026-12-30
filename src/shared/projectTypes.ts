@@ -1,3 +1,5 @@
+import type { ProjectReference } from "./crDocuments.js";
+
 export type ProjectStatus = "planned" | "in_progress" | "on_hold" | "completed" | "cancelled";
 export type EditableProjectStatus = Exclude<ProjectStatus, "cancelled">;
 export type ProjectRelationStatus = "active" | "removed" | "cancelled" | "deleted";
@@ -65,6 +67,12 @@ export type ProjectIssueOption = {
   owningProjectKey?: string | null;
   owningProjectName?: string | null;
   available: boolean;
+};
+
+export type IssueProjectAssignment = {
+  issueKey: string;
+  project: ProjectReference | null;
+  previousProject: ProjectReference | null;
 };
 
 export type ProjectOwnerOption = {
