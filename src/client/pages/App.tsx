@@ -1,5 +1,6 @@
 import { CrModuleFilter } from "../components/crTransport/CrModuleFilter";
 import { CrDetailContent } from "../components/crTransport/CrDetailContent";
+import type { ProjectReference } from "../../shared/crDocuments";
 import { CrDocuments } from "../components/crTransport/CrDocuments";
 import "../components/crTransport/cr-detail.css";
 import "../components/crTransport/cr-documents.css";
@@ -26,6 +27,8 @@ import { ProjectReport } from "../components/projects/ProjectReport";
 import { UserManagementWorkspace } from "../components/users/UserManagementWorkspace";
 import {IssueModuleSummary} from "../components/modules/IssueModuleSummary";
 import {moduleIdsFromModules} from "../components/modules/moduleSelection";
+import { DocumentCoverageBadges, ProjectBadge } from "../components/projects/ProjectBadge";
+import { ProjectFilter } from "../components/projects/ProjectFilter";
 import {ModuleReportFilters} from "../components/modules/ModuleReportFilters";
 import {IssueModulesField} from "../components/modules/IssueModulesField";
 import {ModuleBadges} from "../components/modules/ModuleBadges";
@@ -836,6 +839,15 @@ export function App() {
     loadIssues(issueFilters, { preserveSelection: true }).catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }
 
+  function openProject(project: ProjectReference) {
+    if (!navigateTo("project-report")) return;
+    setSelected("");
+    setSelectedIssueId(null);
+    setExpandedSidebarGroup("project");
+    setProjectStatus("all");
+    setProjectSearch(project.key);
+  }
+
   async function openIssueFromProjectLink(issueId: number) {
     if (!navigateTo("issue-display")) return;
     setExpandedSidebarGroup("issue");
@@ -1080,6 +1092,7 @@ export function App() {
       abaper: draftIssueFilters.abaper?.trim() || undefined,
       cr: draftIssueFilters.cr?.trim() || undefined,
       glpi: draftIssueFilters.glpi?.trim() || undefined,
+      project: draftIssueFilters.project || undefined,
       crHelpdesk: draftIssueFilters.crHelpdesk?.trim() || undefined,
       moduleGroup: draftIssueFilters.moduleGroup,
       moduleIds: draftIssueFilters.moduleIds,
@@ -1098,7 +1111,7 @@ export function App() {
     }, queryChanged ? 450 : 80);
 
     return () => window.clearTimeout(timeout);
-  }, [draftIssueFilters.status, draftIssueFilters.q, draftIssueFilters.requester, draftIssueFilters.abaper, draftIssueFilters.cr, draftIssueFilters.glpi, draftIssueFilters.crHelpdesk, draftIssueFilters.fromDate, draftIssueFilters.toDate, draftIssueFilters.moduleGroup, draftIssueFilters.moduleIds, draftIssueFilters.moduleAssignment, view, issuePagination.pageSize]);
+  }, [draftIssueFilters.status, draftIssueFilters.q, draftIssueFilters.requester, draftIssueFilters.abaper, draftIssueFilters.cr, draftIssueFilters.glpi, draftIssueFilters.crHelpdesk, draftIssueFilters.fromDate, draftIssueFilters.toDate, draftIssueFilters.moduleGroup, draftIssueFilters.moduleIds, draftIssueFilters.moduleAssignment, draftIssueFilters.project, view, issuePagination.pageSize]);
 
   useEffect(() => {
     if (!selected) {
@@ -3268,6 +3281,8 @@ export function App() {
 
 
               <ModuleReportFilters filters={draftIssueFilters} onChange={setDraftIssueFilters}/>
+              {can(authUser, "project.view") && <ProjectFilter value={draftIssueFilters.project}
+                onChange={project => setDraftIssueFilters(current => ({ ...current, project, page: 1 }))} />}
               {/* Issue Custom Status Filter Dropdown */}
               {(() => {
                 const issueStatusOptions = [
@@ -3993,6 +4008,7 @@ export function App() {
             loadingDetail={loadingDetail}
             onOpenIssue={openIssueFromCrLink}
             canUploadDocuments={can(authUser, "issue.edit")}
+            onOpenProject={can(authUser, "project.view") ? openProject : undefined}
           />
         ) : view === "issue-display" ? (
           <IssueDisplay
@@ -4008,6 +4024,7 @@ export function App() {
             onFilters={setDraftIssueFilters}
             onSelect={setSelectedIssueId}
             onCloseDetail={() => setSelectedIssueId(null)}
+            onOpenProject={can(authUser, "project.view") ? openProject : undefined}
             onChangeIssue={(issueId, item) => {
               setChangeIssueInitialId(issueId);
               setChangeIssueInitialAction("");
@@ -5229,6 +5246,7 @@ function Report({
   detail,
   loadingDetail,
   onOpenIssue,
+  onOpenProject,
   canUploadDocuments
 }: {
   requests: CrRequest[];
@@ -5245,6 +5263,7 @@ function Report({
   detail: CrDetail | null;
   loadingDetail?: boolean;
   onOpenIssue: (link: { issue_id?: number | null }) => void;
+  onOpenProject?: (project: ProjectReference) => void;
   canUploadDocuments: boolean;
 }) {
   const displayRequest = selectedRequest || detail?.request;
@@ -5258,15 +5277,19 @@ function Report({
     return () => { active = false; };
   }, []);
 
-  const crColumns = useResizableColumns("cr-report-columns", {
+  const crColumns = useResizableColumns("cr-report-columns-v2", {
     cr: 144,
-    description: 460,
+    description: 300,
+    project: 190,
+    documents: 195,
     owner: 120,
     module: 115,
     lifecycle: 140
   }, {
     cr: 110,
     description: 200,
+    project: 130,
+    documents: 195,
     owner: 90,
     module: 90,
     lifecycle: 120
@@ -5310,29 +5333,33 @@ function Report({
               <colgroup>
                 <col style={{ width: crColumns.widths.cr }} />
                 <col style={{ width: crColumns.widths.description }} />
+                <col style={{ width: crColumns.widths.project }} />
                 <col style={{ width: crColumns.widths.owner }} />
                 <col style={{ width: crColumns.widths.module }} />
+                <col style={{ width: crColumns.widths.documents }} />
                 <col style={{ width: crColumns.widths.lifecycle }} />
               </colgroup>
               <thead>
                 <tr>
                   <ResizableHeader label="CR" column="cr" width={crColumns.widths.cr} onResize={crColumns.startResize} />
                   <ResizableHeader label="Description" column="description" width={crColumns.widths.description} onResize={crColumns.startResize} />
+                  <ResizableHeader label="Project" column="project" width={crColumns.widths.project} onResize={crColumns.startResize} />
                   <ResizableHeader label="Owner" column="owner" width={crColumns.widths.owner} onResize={crColumns.startResize} />
                   <ResizableHeader label="Module" column="module" width={crColumns.widths.module} onResize={crColumns.startResize} />
+                  <ResizableHeader label="Documents" column="documents" width={crColumns.widths.documents} onResize={crColumns.startResize} />
                   <ResizableHeader label="Lifecycle" column="lifecycle" width={crColumns.widths.lifecycle} onResize={crColumns.startResize} />
                 </tr>
               </thead>
               <tbody>
                 {loadingData ? (
                   <tr>
-                    <td colSpan={5} style={{ padding: 0 }}>
+                    <td colSpan={7} style={{ padding: 0 }}>
                       <TableDataLoader text="Loading CR Transport records..." />
                     </td>
                   </tr>
                 ) : requests.length === 0 ? (
                   <tr>
-                    <td colSpan={5} style={{ padding: "40px 0", textAlign: "center", color: "#64748b" }}>
+                    <td colSpan={7} style={{ padding: "40px 0", textAlign: "center", color: "#64748b" }}>
                       No parent CR found for the current filter.
                     </td>
                   </tr>
@@ -5341,8 +5368,10 @@ function Report({
                     <tr key={requestKey(request)} className={selected === requestKey(request) ? "selected" : ""} onClick={() => onSelect(requestKey(request))}>
                       <td>{request.trkorr}</td>
                       <td>{request.description}</td>
+                      <td>{request.projects?.length ? request.projects.map(project => <ProjectBadge key={project.id} project={project} onOpen={onOpenProject} />) : "-"}</td>
                       <td>{request.owner || ""}</td>
                       <td title={request.module_name || undefined}>{request.module_code || ""}</td>
+                      <td><DocumentCoverageBadges coverage={request.document_coverage} /></td>
                       <td><Status value={displayLifecycleStatus(request.lifecycle_status || request.status_group)} /></td>
                     </tr>
                   ))
@@ -5374,6 +5403,7 @@ function Report({
         <CrDetailContent
           detail={detail}
           canUploadDocuments={canUploadDocuments}
+          onOpenProject={onOpenProject && (project => { onCloseDetail(); onOpenProject(project); })}
           metadata={[
             { label: "Owner", value: displayRequest?.owner || "-" },
             { label: "Module", value: detail?.request?.module_code || displayRequest?.module_code || "" },
@@ -5411,6 +5441,7 @@ function IssueDisplay({
   onFilters,
   onSelect,
   onCloseDetail,
+  onOpenProject,
   onChangeIssue,
   onIssueAction,
   canSendReminder = false,
@@ -5437,6 +5468,7 @@ function IssueDisplay({
   onFilters: (filters: IssueFilters) => void;
   onSelect: (value: number) => void;
   onCloseDetail: () => void;
+  onOpenProject?: (project: ProjectReference) => void;
   onChangeIssue: (id: number, item?: IncompleteItem | null) => void;
   onIssueAction: (id: number, action: "cancel" | "delete") => void;
   canSendReminder?: boolean;
@@ -5478,18 +5510,20 @@ function IssueDisplay({
     ?? selectedIssue?.primary_glpi_ticket;
   const detailIncompleteItems = detail?.issue?.issue_status !== "cancelled" && detail ? getIncompleteItems(detail) : [];
   const detailIncompleteGroups = groupIncompleteItems(detailIncompleteItems);
-  const issueColumns = useResizableColumns("issue-report-columns-v4", {
-    modules: 230,
+  const issueColumns = useResizableColumns("issue-report-columns-v5", {
+    documents: 195,
+    modules: 170,
     issue: 95,
-    name: 340,
-    abaper: 190,
+    name: 300,
+    abaper: 165,
     glpi: 100,
     crHelpdesk: 130,
-    cr: 100,
+    cr: 125,
     status: 115,
     completeness: 110,
     actions: 90
   }, {
+    documents: 195,
     modules: 150,
     issue: 85,
     name: 240,
@@ -5547,6 +5581,7 @@ function IssueDisplay({
                 {hasIssueColumn("glpi") ? <col style={{ width: issueColumns.widths.glpi }} /> : null}
                 {hasIssueColumn("crHelpdesk") ? <col style={{ width: issueColumns.widths.crHelpdesk }} /> : null}
                 <col style={{ width: issueColumns.widths.cr }} />
+                {hasIssueColumn("documents") ? <col style={{ width: issueColumns.widths.documents }} /> : null}
                 <col style={{ width: issueColumns.widths.status }} />
                 <col style={{ width: issueColumns.widths.completeness }} />
                 {hasIssueColumn("actions") ? <col style={{ width: issueColumns.widths.actions }} /> : null}
@@ -5563,6 +5598,7 @@ function IssueDisplay({
                   {hasIssueColumn("glpi") ? <ResizableHeader label="GLPI" column="glpi" width={issueColumns.widths.glpi} onResize={issueColumns.startResize} /> : null}
                   {hasIssueColumn("crHelpdesk") ? <ResizableHeader label="CR Helpdesk" column="crHelpdesk" width={issueColumns.widths.crHelpdesk} onResize={issueColumns.startResize} /> : null}
                   <ResizableHeader label="CR" column="cr" width={issueColumns.widths.cr} onResize={issueColumns.startResize} />
+                  {hasIssueColumn("documents") ? <ResizableHeader label="Documents" column="documents" width={issueColumns.widths.documents} onResize={issueColumns.startResize} /> : null}
                   <ResizableHeader label="Status" column="status" align="center" width={issueColumns.widths.status} onResize={issueColumns.startResize} />
                   <ResizableHeader label="Completion" column="completeness" align="center" width={issueColumns.widths.completeness} onResize={issueColumns.startResize} />
                   {hasIssueColumn("actions") ? <ResizableHeader label="Actions" column="actions" align="center" width={issueColumns.widths.actions} onResize={issueColumns.startResize} /> : null}
@@ -5605,12 +5641,13 @@ function IssueDisplay({
                           />
                         </td>
                         <td>{issue.issue_key}</td>
-                        <td>{issue.issue_name}</td>
+                        <td title={issue.issue_name}>{issue.issue_name}{issue.project && <div className="issue-row-project"><ProjectBadge project={issue.project} onOpen={onOpenProject} /></div>}</td>
                         {hasIssueColumn("modules") ? <td><ModuleBadges modules={issue.modules || []}/></td> : null}
                         <td>{issue.abaper_name_snapshot || "-"}</td>
                         {hasIssueColumn("glpi") ? <td>{formatGlpi(issue.primary_glpi_ticket)}</td> : null}
                         {hasIssueColumn("crHelpdesk") ? <td>{issue.primary_cr_helpdesk_no || "-"}</td> : null}
                         <td>{issue.primary_cr || "-"}</td>
+                        {hasIssueColumn("documents") ? <td><DocumentCoverageBadges coverage={issue.document_coverage} /></td> : null}
                         <td style={{ textAlign: "center" }}><Status value={issue.issue_status} /></td>
                         <td className="completeness-cell" style={{ textAlign: "center" }}>
                           {issue.issue_status === "cancelled" ? (
@@ -5921,6 +5958,7 @@ function IssueDisplay({
         ) : (
           <div className="cr-modal-content-animated" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
             <div className="issue-detail-split"><div className="issue-detail-main">
+{detail?.issue?.project && <p className="issue-detail-project">Part of <ProjectBadge project={detail.issue.project} onOpen={onOpenProject} /></p>}
 <IssueModuleSummary modules={detail?.issue?.modules || []}/>
 <section className="issue-detail-reference"><small>Email subject</small><p>{detail?.issue?.email_subject || "-"}</p><div className="issue-detail-reference-links"><span>GLPI {primaryGlpiTicket ? <a href={glpiUrl(primaryGlpiTicket)} target="_blank" rel="noreferrer">#{primaryGlpiTicket} <ExternalLink size={12} /></a> : "-"}</span><span>CR Helpdesk <strong>{formatCrHelpdeskNumbers(detail) || selectedIssue?.primary_cr_helpdesk_no || "-"}</strong></span></div></section>            {/* Incomplete Warning if any */}
             {detailIncompleteItems.length ? (
@@ -6038,7 +6076,7 @@ function IssueDisplay({
                   </div>
                 </details></aside>
                 {detail?.issue && <div className="issue-detail-documents">
-                  <CrDocuments key={detail.issue.id} issueId={detail.issue.id} transports={detail.crLinks} canUpload={allowed("issue.edit")} />
+                  <CrDocuments key={detail.issue.id} issueId={detail.issue.id} transports={detail.crLinks} canUpload={allowed("issue.edit")} onOpenProject={onOpenProject} />
                 </div>}
             </div>
           </div>
@@ -8869,7 +8907,8 @@ function issueFilterKey(value: IssueFilters) {
     value.pageSize || 25,
     value.moduleGroup || "",
     [...(value.moduleIds || [])].sort((a,b)=>a-b).join(","),
-    value.moduleAssignment || ""
+    value.moduleAssignment || "",
+    value.project || ""
   ].join("|");
 }
 

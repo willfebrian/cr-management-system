@@ -24,7 +24,7 @@ function date(value: unknown): string {
 }
 
 export async function exportCrReport(filters: Filters): Promise<Buffer> {
-  const summary = sheet("CR Summary", ["SAP System", "CR", "Description", "Owner", "Module", "Type", "Category", "Target System", "SAP Status", "Lifecycle", "Last Changed Date", "Last Changed Time"]);
+  const summary = sheet("CR Summary", ["SAP System", "CR", "Description", "Owner", "Module", "Type", "Category", "Target System", "SAP Status", "Lifecycle", "Last Changed Date", "Last Changed Time", "Project"]);
   const lifecycle = sheet("Lifecycle", ["SAP System", "CR", "Created DEV", "Released DEV", "QA Status", "QA Imported At", "QA Evidence", "QA Return Code", "PRD Status", "PRD Imported At", "PRD Evidence", "PRD Return Code"]);
   const objects = sheet("Objects & Keys", ["SAP System", "Parent CR", "Transport", "Position", "Program ID", "Object Type", "Object Label", "Object Name", "Diff Readiness", "Table Key"]);
   const tasks = sheet("Child Tasks", ["SAP System", "Parent CR", "Task", "Description", "Owner", "Status", "Changed Date", "Changed Time"]);
@@ -37,7 +37,7 @@ export async function exportCrReport(filters: Filters): Promise<Buffer> {
     exportedRequests.add(requestKey);
     const detail = await getCrDetailForSystem(request.trkorr, request.sap_system_code);
     const life = detail.lifecycle;
-    summary.rows.push([request.sap_system_code, request.trkorr, request.description, request.owner, request.module_code, request.function_code, request.category, request.target_system, request.status_group, request.lifecycle_status, date(request.changed_date), date(request.changed_time)]);
+    summary.rows.push([request.sap_system_code, request.trkorr, request.description, request.owner, request.module_code, request.function_code, request.category, request.target_system, request.status_group, request.lifecycle_status, date(request.changed_date), date(request.changed_time), request.projects?.map((project: { key: string; name: string }) => `${project.key} ${project.name}`).join("; ")]);
     lifecycle.rows.push([request.sap_system_code, request.trkorr, date(life.created_at), date(life.released_at), life.qa_status, date(life.qa_imported_at), life.qa_evidence_source, life.qa_return_code, life.prd_status, date(life.prd_imported_at), life.prd_evidence_source, life.prd_return_code]);
     const keys = new Map<string, string[]>();
     for (const key of detail.keys) {
@@ -52,7 +52,7 @@ export async function exportCrReport(filters: Filters): Promise<Buffer> {
 }
 
 export async function exportIssueReport(filters: Filters): Promise<Buffer> {
-  const summary = sheet("Issue Summary", ["Issue", "Name", "Status", "Source Status", "Created On", "Requester", "ABAPer", "Email Subject", "Email Received At", "Problem Analysis", "Impact Analysis", "Primary GLPI", "Primary CR Helpdesk", "Primary CR", "Missing Data Count", "Cancelled At", "Cancelled By", "Cancel Reason", "Modules"]);
+  const summary = sheet("Issue Summary", ["Issue", "Name", "Status", "Source Status", "Created On", "Requester", "ABAPer", "Email Subject", "Email Received At", "Problem Analysis", "Impact Analysis", "Primary GLPI", "Primary CR Helpdesk", "Primary CR", "Missing Data Count", "Cancelled At", "Cancelled By", "Cancel Reason", "Modules", "Project", "Project Name"]);
   const transports = sheet("CR Transports", ["Issue", "SAP System", "CR", "Primary", "Relation Type", "Description", "SAP Status", "Lifecycle", "Created DEV", "Released DEV", "QA Import Date", "QA Import Time", "PRD Import Date", "PRD Import Time"]);
   const people = sheet("PICs", ["Issue", "Phase/Role", "Name", "Nickname", "Department", "Primary"]);
   const references = sheet("GLPI & Helpdesk", ["Issue", "Type", "Number", "Primary"]);
@@ -63,7 +63,7 @@ export async function exportIssueReport(filters: Filters): Promise<Buffer> {
     const detail = await getIssueDetail(row.id);
     const issue = detail.issue;
     if (!issue) continue;
-    summary.rows.push([row.issue_key, row.issue_name, row.issue_status, row.source_issue_status, date(row.create_issue_date), row.requester_name_snapshot, row.abaper_name_snapshot, issue.email_subject, date(issue.email_date_received), issue.problem_analysis, issue.impact_analysis, row.primary_glpi_ticket, row.primary_cr_helpdesk_no, row.primary_cr, row.missing_data_count, date(issue.cancelled_date), issue.cancelled_by_name_snapshot, issue.cancelled_reason, formatModules(issue.modules)]);
+    summary.rows.push([row.issue_key, row.issue_name, row.issue_status, row.source_issue_status, date(row.create_issue_date), row.requester_name_snapshot, row.abaper_name_snapshot, issue.email_subject, date(issue.email_date_received), issue.problem_analysis, issue.impact_analysis, row.primary_glpi_ticket, row.primary_cr_helpdesk_no, row.primary_cr, row.missing_data_count, date(issue.cancelled_date), issue.cancelled_by_name_snapshot, issue.cancelled_reason, formatModules(issue.modules), row.project?.key, row.project?.name]);
     for (const cr of detail.crLinks) transports.rows.push([row.issue_key, cr.sap_system_code, cr.trkorr, cr.is_primary, cr.relation_type, cr.cr_description_snapshot, cr.status_group, cr.lifecycle_status, date(cr.sap_created_at), date(cr.sap_released_at), date(cr.qa_import_date), date(cr.qa_import_time), date(cr.prd_import_date), date(cr.prd_import_time)]);
     for (const person of detail.participants) people.rows.push([row.issue_key, person.role, person.full_name || person.person_name_snapshot, person.nickname, person.department, person.is_primary]);
     for (const glpi of detail.glpi) references.rows.push([row.issue_key, "GLPI", glpi.ticket_number, glpi.is_primary]);

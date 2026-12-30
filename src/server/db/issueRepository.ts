@@ -1,6 +1,7 @@
 import {appendModuleFilters} from "../modules/moduleFilters.js";
 import {replaceIssueModules, issueModulesSql} from "../modules/issueModuleAssignments.js";
 import { pool } from "./pool.js";
+import { withIssueProjects } from "./documentCoverage.js";
 import type { AuthUser } from "../auth/authService.js";
 import { assertIssueReferenceChangesAllowed, type IssueReferenceSets } from "../issues/issueReferenceAuthorization.js";
 import { findActiveProjectForIssue, ProjectRepositoryError } from "./projectRepository.js";
@@ -15,6 +16,8 @@ export type IssueFilters = import("../modules/moduleFilters.js").ModuleFilters &
   crHelpdesk?: string;
   cr?: string;
   glpi?: string;
+  /** Project id, or "none" for Issues outside any Project. */
+  project?: string;
   fromDate?: string;
   toDate?: string;
   page?: number;
@@ -117,6 +120,12 @@ export async function listIssues(filters: IssueFilters = {}) {
         AND upper(helpdesk.cr_helpdesk_no) LIKE $${params.length}
     )`);
   }
+  if (filters.project === "none") {
+    where.push("NOT EXISTS (SELECT 1 FROM project_issue_links project_link WHERE project_link.issue_id = h.id)");
+  } else if (filters.project && /^[1-9]\d{0,15}$/.test(filters.project)) {
+    params.push(filters.project);
+    where.push(`EXISTS (SELECT 1 FROM project_issue_links project_link WHERE project_link.issue_id = h.id AND project_link.project_id = $${params.length}::bigint)`);
+  }
   const query = filters.q?.trim();
   if (query) {
     params.push(`%${query.toUpperCase()}%`);
@@ -142,6 +151,11 @@ export async function listIssues(filters: IssueFilters = {}) {
         SELECT 1 FROM issue_cr_helpdesk_numbers helpdesk
         WHERE helpdesk.issue_id = h.id
           AND upper(helpdesk.cr_helpdesk_no) LIKE $${params.length}
+      )
+      OR EXISTS (
+        SELECT 1 FROM project_issue_links project_link JOIN project_headers project ON project.id = project_link.project_id
+        WHERE project_link.issue_id = h.id
+          AND (upper(project.project_key) LIKE $${params.length} OR upper(project.project_name) LIKE $${params.length})
       )
     )`);
   }
@@ -313,7 +327,7 @@ export async function listIssues(filters: IssueFilters = {}) {
   `, filteredParams);
 
   return {
-    rows,
+    rows: await withIssueProjects(rows),
     page,
     pageSize,
     total,
@@ -872,7 +886,7 @@ export async function getIssueDetail(id: number) {
     `, [id])
   ]);
 
-  const issueRow = issue.rows[0] || null;
+  const issueRow = (await withIssueProjects(issue.rows))[0] || null;
   if (issueRow) {
     issueRow.source_issue_status = issueRow.issue_status;
     issueRow.issue_status = deriveIssueProcessStatus(issueRow.issue_status, crLinks.rows);

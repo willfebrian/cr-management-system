@@ -1,8 +1,9 @@
 import React, { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, Eye, FileImage, FileText, Loader2, Upload, X } from "lucide-react";
-import { CR_DOCUMENT_KINDS, CR_DOCUMENT_MAX_BYTES, CR_DOCUMENT_UPLOAD_MEDIA_TYPE, groupCrDocuments, type CrDocument, type CrDocumentKind } from "../../../shared/crDocuments";
-import { fetchCrDocumentPreview, fetchCrDocuments, uploadCrDocument } from "../../api";
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, Eye, FileImage, FileText, Loader2, SlidersHorizontal, Upload, X } from "lucide-react";
+import { CR_DOCUMENT_KINDS, CR_DOCUMENT_MAX_BYTES, CR_DOCUMENT_UPLOAD_MEDIA_TYPE, groupCrDocuments, projectDocumentCoverage, type CrDocument, type CrDocumentKind, type ProjectDocument, type ProjectDocumentCr, type ProjectDocumentScope, type ProjectReference } from "../../../shared/crDocuments";
+import { changeProjectDocumentScope, fetchCrDocumentPreview, fetchCrDocuments, uploadCrDocument } from "../../api";
 
+type ListedDocument = CrDocument & Partial<ProjectDocument>;
 type Transport = { sap_system_code?: string; trkorr: string };
 const CrPdfPreview = lazy(() => import("./CrPdfPreview"));
 const documentDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -11,10 +12,22 @@ function formatSize(bytes: number) {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
 }
 
-export function CrDocuments({ transports, issueId, canUpload }: {
+/** Documents of a whole Project: one stored file can cover every CR or a selection of them. */
+export function ProjectDocuments({ projectId, canUpload }: { projectId: number; canUpload: boolean }) {
+  return <section className="cr-documents">
+    <header className="cr-document-header">
+      <h3><span className="cr-document-icon"><FileText size={18} aria-hidden="true" /></span>Project Documents</h3>
+      <small>Upload once. The document appears on every CR and Issue it applies to.</small>
+    </header>
+    <CrDocumentList url={`/api/projects/${projectId}/documents`} canUpload={canUpload} />
+  </section>;
+}
+
+export function CrDocuments({ transports, issueId, canUpload, onOpenProject }: {
   transports: Transport[];
   issueId?: number;
   canUpload: boolean;
+  onOpenProject?: (project: ProjectReference) => void;
 }) {
   const selectId = useId();
   const [selection, setSelection] = useState("");
@@ -35,16 +48,51 @@ export function CrDocuments({ transports, issueId, canUpload }: {
       </div>}
     </header>
     {selected
-      ? <CrDocumentList key={selected.url} url={selected.url} canUpload={canUpload} />
+      ? <CrDocumentList key={selected.url} url={selected.url} canUpload={canUpload} onOpenProject={onOpenProject} />
       : <p>Link and save a CR transport to access its documents here.</p>}
   </section>;
 }
 
-function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean }) {
+/** The default follows how the forms are signed: CR User and UAT per Project, CR Transport per listed CR. */
+const defaultScope = (kind: CrDocumentKind): ProjectDocumentScope => kind === "cr_transport" ? [] : "project";
+
+function DocumentScopePicker({ crs, value, disabled, onChange }: {
+  crs: ProjectDocumentCr[];
+  value: ProjectDocumentScope;
+  disabled?: boolean;
+  onChange: (scope: ProjectDocumentScope) => void;
+}) {
+  const name = useId();
+  const selected = value === "project" ? [] : value;
+  return <fieldset className="document-scope" disabled={disabled}>
+    <legend>Applies to</legend>
+    <div className="document-scope-options">
+      <label><input type="radio" name={name} checked={value === "project"} onChange={() => onChange("project")} /> Whole project <small>{crs.length} CRs, including Issues added later</small></label>
+      <label><input type="radio" name={name} checked={value !== "project"} onChange={() => onChange([])} /> Selected CRs <small>{value === "project" ? "Choose the CRs listed on the form" : `${selected.length} selected`}</small></label>
+    </div>
+    {value !== "project" && <div className="document-scope-crs">
+      {crs.map(cr => <label key={cr.key}>
+        <input type="checkbox" checked={selected.includes(cr.key)}
+          onChange={event => onChange(event.target.checked ? [...selected, cr.key] : selected.filter(key => key !== cr.key))} />
+        <strong>{cr.trkorr}</strong><span title={cr.issueName}>{cr.issueKey} · {cr.issueName}</span>
+      </label>)}
+    </div>}
+  </fieldset>;
+}
+
+function CrDocumentList({ url, canUpload, onOpenProject }: {
+  url: string;
+  canUpload: boolean;
+  onOpenProject?: (project: ProjectReference) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const kindId = useId();
-  const [documents, setDocuments] = useState<CrDocument[]>([]);
+  const [documents, setDocuments] = useState<ListedDocument[]>([]);
+  /** Only a Project returns its CRs; undefined means this list belongs to one CR. */
+  const [crs, setCrs] = useState<ProjectDocumentCr[]>();
+  const [scope, setScope] = useState<ProjectDocumentScope>([]);
+  const [editing, setEditing] = useState<{ id: string; scope: ProjectDocumentScope; error?: string; saving?: boolean } | null>(null);
   const [draft, setDraft] = useState<File | null>(null);
   const [kind, setKind] = useState<CrDocumentKind>("cr_transport");
   const [dragging, setDragging] = useState(false);
@@ -61,13 +109,28 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
     setLoading(true);
     setLoadError("");
     fetchCrDocuments(url, controller.signal)
-      .then(({ rows }) => { if (!controller.signal.aborted) setDocuments(rows); })
+      .then(({ rows, crs }) => { if (!controller.signal.aborted) { setDocuments(rows); setCrs(crs); } })
       .catch(error => { if (!controller.signal.aborted) setLoadError(error.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [url, reload]);
 
   const groups = groupCrDocuments(documents);
+  const coverage = crs && projectDocumentCoverage({ rows: documents as ProjectDocument[], crs });
+  const uncovered = (kind: CrDocumentKind) => (crs || []).filter(cr => !documents.some(document => document.kind === kind && document.crKeys?.includes(cr.key)));
+  const scopeMissing = Boolean(crs) && scope !== "project" && scope.length === 0;
+
+  async function saveScope() {
+    if (!editing || editing.saving) return;
+    setEditing({ ...editing, saving: true, error: undefined });
+    try {
+      const { document } = await changeProjectDocumentScope(`${url}/${editing.id}`, editing.scope);
+      setDocuments(current => current.map(item => item.id === document.id ? document : item));
+      setEditing(null);
+    } catch (error) {
+      setEditing({ ...editing, saving: false, error: error instanceof Error ? error.message : "Could not save the change." });
+    }
+  }
 
   function chooseFile(file: File) {
     setUploadedName("");
@@ -90,7 +153,7 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
     setUploadError("");
     setUploading(true);
     try {
-      const { document } = await uploadCrDocument(url, draft, kind);
+      const { document } = await uploadCrDocument(url, draft, kind, crs && scope);
       setDocuments(current => [document, ...current]);
       setDraft(null);
       setUploadedName(document.filename);
@@ -107,12 +170,13 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
         <label htmlFor={kindId}>Upload as</label>
         <div className="cr-document-select-control">
           <FileText size={16} aria-hidden="true" />
-          <select id={kindId} value={kind} disabled={uploading} onChange={event => setKind(event.target.value as CrDocumentKind)}>
+          <select id={kindId} value={kind} disabled={uploading} onChange={event => { const next = event.target.value as CrDocumentKind; setKind(next); setScope(defaultScope(next)); }}>
             {Object.entries(CR_DOCUMENT_KINDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
           <ChevronDown size={16} aria-hidden="true" />
         </div>
       </div>
+      {crs && <DocumentScopePicker crs={crs} value={scope} disabled={uploading} onChange={setScope} />}
       <input id={inputId} aria-label="Choose CR document" ref={input} type="file" hidden
         accept={`${CR_DOCUMENT_UPLOAD_MEDIA_TYPE},.pdf`} disabled={uploading} onChange={event => {
           const file = event.currentTarget.files?.[0];
@@ -152,7 +216,7 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
             <button type="button" className="cr-document-button" disabled={uploading} onClick={() => { setDraft(null); setUploadError(""); }}>
               <X size={15} aria-hidden="true" /> Remove
             </button>
-            <button type="button" className="cr-document-button cr-document-primary" disabled={loading || uploading || Boolean(loadError)} onClick={() => void upload()}>
+            <button type="button" className="cr-document-button cr-document-primary" disabled={loading || uploading || Boolean(loadError) || scopeMissing} title={scopeMissing ? "Select at least one CR first." : undefined} onClick={() => void upload()}>
               {uploading ? <Loader2 className="cr-document-spinner" size={15} aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
               {uploading ? "Uploading…" : "Upload"}
             </button>
@@ -174,7 +238,10 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
         <h4>
           {group.label}
           <span className="cr-document-count">{group.documents.length}</span>
+          {coverage && group.kind && <span className={`document-group-coverage${coverage[group.kind] === coverage.total ? " is-complete" : ""}`}>{coverage[group.kind]} of {coverage.total} CRs covered</span>}
         </h4>
+        {coverage && group.kind && coverage[group.kind] > 0 && coverage[group.kind] < coverage.total &&
+          <p className="document-uncovered">Missing for {uncovered(group.kind).map(cr => cr.trkorr).join(", ")}</p>}
         {group.documents.length === 0 ? <p className="cr-document-missing">No document yet</p> : <ul className="cr-document-list">
           {group.documents.map(document => {
             const fileUrl = `${url}/${document.id}`;
@@ -191,8 +258,16 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
                     <time dateTime={document.createdAt}>{documentDate.format(new Date(document.createdAt))}</time>
                     <span>By {document.uploadedBy}</span>
                   </div>
+                  {crs ? <span className="document-origin">{document.projectWide ? "Whole project" : document.crKeys?.map(key => key.split("/")[1]).join(", ")}</span>
+                    : document.project ? <span className="document-origin">From {onOpenProject
+                      ? <button type="button" onClick={() => onOpenProject(document.project!)}>{document.project.key}</button> : document.project.key} · {document.project.name} · applies to {document.crCount} CRs</span>
+                    : document.crCount > 1 && <span className="document-origin">Shared with {document.crCount - 1} other {document.crCount === 2 ? "CR" : "CRs"}</span>}
                 </div>
                 <div className="cr-document-actions">
+                  {crs && canUpload && <button type="button" className="cr-document-button" aria-expanded={editing?.id === document.id}
+                    onClick={() => setEditing(editing?.id === document.id ? null : { id: document.id, scope: document.projectWide ? "project" : document.crKeys || [] })}>
+                    <SlidersHorizontal size={15} aria-hidden="true" /> Applies to
+                  </button>}
                   <button type="button" className="cr-document-button" aria-haspopup="dialog" onClick={() => setPreviewDocument(document)}>
                     <Eye size={15} aria-hidden="true" /> View
                   </button>
@@ -201,6 +276,14 @@ function CrDocumentList({ url, canUpload }: { url: string; canUpload: boolean })
                   </a>
                 </div>
               </div>
+              {crs && editing?.id === document.id && <div className="document-scope-editor">
+                <DocumentScopePicker crs={crs} value={editing.scope} disabled={editing.saving} onChange={next => setEditing({ ...editing, scope: next })} />
+                {editing.error && <p className="cr-document-feedback is-error" role="alert">{editing.error}</p>}
+                <div className="cr-document-actions">
+                  <button type="button" className="cr-document-button" disabled={editing.saving} onClick={() => setEditing(null)}>Cancel</button>
+                  <button type="button" className="cr-document-button cr-document-primary" disabled={editing.saving || (editing.scope !== "project" && !editing.scope.length)} onClick={() => void saveScope()}>{editing.saving ? "Saving…" : "Save"}</button>
+                </div>
+              </div>}
             </li>;
           })}
         </ul>}

@@ -6,6 +6,7 @@ export const DEFAULT_ISSUE_COLUMNS = [
   "modules",
   "abaper",
   "cr",
+  "documents",
   "status",
   "completeness",
   "actions"
@@ -18,6 +19,7 @@ export type IssueColumnKey =
   | "modules";
 
 export const OPTIONAL_ISSUE_COLUMNS: ReadonlyArray<{ key: IssueColumnKey; label: string }> = [
+  { key: "documents", label: "Documents" },
   { key: "modules", label: "Modules" },
   { key: "glpi", label: "GLPI" },
   { key: "crHelpdesk", label: "CR Helpdesk" }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PermissionKey } from "../../../shared/permissions.js";
+import { ProjectDocuments } from "../crTransport/CrDocuments.js";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import type { ProjectDetail as ProjectDetailModel, ProjectListResult, ProjectStatus } from "../../../shared/projectTypes.js";
 import { fetchProjectDetail, fetchProjects } from "../../api/projectApi.js";
@@ -148,6 +149,8 @@ export function ProjectReportView({ state, onSelect, onChange, onOpenIssue, onOp
         <ProjectDetail
           detail={state.detail}
           onOpenIssue={onOpenIssue}
+          documents={userRole ? <ProjectDocuments key={state.detail.project.id} projectId={state.detail.project.id}
+            canUpload={state.detail.project.projectStatus !== "cancelled" && Boolean(permissions?.includes("project.edit"))} /> : undefined}
           actions={userRole ? <ProjectActions
             project={state.detail.project}
             userRole={userRole}

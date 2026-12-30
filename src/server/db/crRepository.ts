@@ -1,4 +1,5 @@
 import { pool } from "./pool.js";
+import { withCrProjects } from "./documentCoverage.js";
 import type { CrCreationLog, CrDetailResult, CrHeader, CrObject, CrObjectKey, TransportImportLog } from "../sap/crExtractor.js";
 import { dedupeLatestConfirmedImportLogs } from "../sync/transportLifecyclePolicy.js";
 
@@ -407,7 +408,7 @@ export async function listCrRequests(filters: CrRequestFilters = {}) {
     LIMIT $${params.length - 1} OFFSET $${params.length}
   `, params);
   return {
-    rows,
+    rows: await withCrProjects(rows),
     page,
     pageSize,
     total,
@@ -537,7 +538,7 @@ export async function getCrDetailForSystem(trkorr: string, sapSystemCode: string
   ]);
 
   return {
-    request: request.rows[0] || null,
+    request: (await withCrProjects(request.rows))[0] || null,
     tasks: tasks.rows,
     lifecycle,
     objects: objects.rows,

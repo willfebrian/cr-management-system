@@ -140,6 +140,8 @@ export type CrRequest = {
   linked_issue_id?: number | null;
   linked_issue_key?: string | null;
   linked_issue_name?: string | null;
+  projects?: import("./crDocuments").ProjectReference[];
+  document_coverage?: import("./crDocuments").DocumentCoverage | null;
 };
 
 export type CrDetail = {
@@ -212,6 +214,8 @@ export type IssueRow = {
   primary_cr_description?: string;
   primary_cr_status?: string;
   missing_data_count?: number;
+  project?: import("./crDocuments").ProjectReference | null;
+  document_coverage?: import("./crDocuments").DocumentCoverage | null;
 };
 
 export type IssueDetail = {

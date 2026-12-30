@@ -4,6 +4,8 @@ import type { CrDetail } from "../../../shared/types";
 import { transportObjectLabel } from "../../../shared/transportObjectLabels";
 import { summarizeTransportObjects } from "./crDetailObjects";
 import { SummaryStrip } from "../SummaryStrip";
+import type { ProjectReference } from "../../../shared/crDocuments";
+import { ProjectBadge } from "../projects/ProjectBadge";
 import { CrDocuments } from "./CrDocuments";
 
 type Props = {
@@ -15,14 +17,16 @@ type Props = {
   taskStatus: (task: CrDetail["tasks"][number]) => string;
   onOpenIssue: (link: CrDetail["issueLinks"][number]) => void;
   canUploadDocuments?: boolean;
+  onOpenProject?: (project: ProjectReference) => void;
 };
 
-export function CrDetailContent({ detail, metadata, lifecycle, renderStatus, issueStatus, taskStatus, onOpenIssue, canUploadDocuments = false }: Props) {
+export function CrDetailContent({ detail, metadata, lifecycle, renderStatus, issueStatus, taskStatus, onOpenIssue, canUploadDocuments = false, onOpenProject }: Props) {
   const summary = summarizeTransportObjects(detail?.objects || []);
   return <div className="cr-detail-content">
+    {Boolean(detail?.request?.projects?.length) && <p className="issue-detail-project">Part of {detail!.request!.projects!.map(project => <ProjectBadge key={project.id} project={project} onOpen={onOpenProject} />)}</p>}
     <SummaryStrip className="cr-summary-strip cr-detail-metadata" items={metadata} />
     <section className="cr-detail-lifecycle"><h3>Transport lifecycle</h3><ol>{lifecycle.map(event => <li className={event.filled ? "complete" : "pending"} key={event.label}><span className="cr-detail-step" aria-hidden="true">{event.filled ? "✓" : "○"}</span><strong>{event.label}</strong><small>{event.value}</small></li>)}</ol></section>
-    {detail?.request && <CrDocuments transports={[detail.request]} canUpload={canUploadDocuments} />}
+    {detail?.request && <CrDocuments transports={[detail.request]} canUpload={canUploadDocuments} onOpenProject={onOpenProject} />}
     <div className="cr-detail-related">
       <section><h3><FolderKanban size={16} />Linked issues <span>{detail?.issueLinks.length || 0}</span></h3>
         {(detail?.issueLinks || []).map(link => {

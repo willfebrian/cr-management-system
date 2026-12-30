@@ -512,6 +512,9 @@ export async function deleteProject(id: number, actor: AuthUser): Promise<{ ok: 
     return { ok: true, id: Number(deleted.rows[0].id) };
   } catch (error) {
     await client.query("ROLLBACK");
+    if ((error as { constraint?: string }).constraint === "cr_documents_project_id_fkey") {
+      throw new ProjectRepositoryError("This Project has archived documents and cannot be deleted", 409, "PROJECT_HAS_DOCUMENTS");
+    }
     throw error;
   } finally {
     client.release();

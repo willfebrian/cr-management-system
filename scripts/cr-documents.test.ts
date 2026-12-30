@@ -4,7 +4,8 @@ import test from "node:test";
 import { CR_DOCUMENT_KINDS, groupCrDocuments, type CrDocument } from "../src/shared/crDocuments.js";
 
 const document = (id: string, kind: CrDocument["kind"]): CrDocument => ({
-  id, kind, filename: `${id}.pdf`, mediaType: "application/pdf", sizeBytes: 1, uploadedBy: "tester", createdAt: "2026-12-29T00:00:00Z"
+  id, kind, filename: `${id}.pdf`, mediaType: "application/pdf", sizeBytes: 1, uploadedBy: "tester", createdAt: "2026-12-29T00:00:00Z",
+  project: null, projectWide: false, crCount: 1
 });
 
 test("groups documents by type and keeps missing types visible", () => {

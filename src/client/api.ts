@@ -1,17 +1,24 @@
 import type { CrDetail, CrRequest, DashboardData, IssueDetail, IssueRow, SapSystemConfig, StatusTrendData } from "../shared/types";
-import { CR_DOCUMENT_UPLOAD_MEDIA_TYPE, type CrDocument, type CrDocumentKind } from "../shared/crDocuments";
+import { CR_DOCUMENT_UPLOAD_MEDIA_TYPE, type CrDocument, type CrDocumentKind, type ProjectDocument, type ProjectDocumentCr, type ProjectDocumentScope } from "../shared/crDocuments";
 
 export function fetchCrDocuments(url: string, signal?: AbortSignal) {
-  return fetchJson<{ rows: CrDocument[] }>(url, { signal });
+  return fetchJson<{ rows: Array<CrDocument & Partial<ProjectDocument>>; crs?: ProjectDocumentCr[] }>(url, { signal });
 }
 
 export function fetchCrDocumentPreview(url: string, signal: AbortSignal) {
   return fetchJson<{ contentBase64: string }>(`${url}?preview=1`, { signal });
 }
 
-export function uploadCrDocument(url: string, file: File, kind: CrDocumentKind) {
+export function changeProjectDocumentScope(url: string, scope: ProjectDocumentScope) {
+  return fetchJson<{ document: ProjectDocument }>(url, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope })
+  });
+}
+
+export function uploadCrDocument(url: string, file: File, kind: CrDocumentKind, scope?: ProjectDocumentScope) {
   const query = new URLSearchParams({ filename: file.name, kind });
-  return fetchJson<{ document: CrDocument }>(`${url}?${query}`, {
+  if (scope) query.set("scope", String(scope));
+  return fetchJson<{ document: CrDocument & Partial<ProjectDocument> }>(`${url}?${query}`, {
     method: "POST",
     headers: { "Content-Type": CR_DOCUMENT_UPLOAD_MEDIA_TYPE },
     body: file
@@ -122,6 +129,8 @@ export type IssueFilters = {
   crHelpdesk?: string;
   cr?: string;
   glpi?: string;
+  /** Project id, or "none" for Issues outside any Project. */
+  project?: string;
   fromDate?: string;
   toDate?: string;
   page?: number;

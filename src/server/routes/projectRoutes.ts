@@ -8,6 +8,7 @@ import {
   getProjectCrTransportReadiness,
   ProjectCrTransportReadinessError
 } from "../templates/projectCrTransportService.js";
+import { projectDocumentRoutes } from "./projectDocumentRoutes.js";
 import { recordActivityLog } from "../db/auditRepository.js";
 
 type ProjectRepositoryContract = Pick<
@@ -39,6 +40,7 @@ export function createProjectRoutes(dependencies: ProjectRouteDependencies) {
     buildDocument: buildProjectCrTransportDocument
   };
   routes.use(dependencies.requireAuth);
+  routes.use("/:id/documents", projectDocumentRoutes);
 
   routes.get("/", requirePermission("project.view"), handle(async (req, res) => {
     const filters: ProjectFilters = {

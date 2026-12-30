@@ -7,9 +7,10 @@ type ProjectDetailProps = {
   detail: ProjectDetailModel;
   onOpenIssue?: (issueId: number) => void;
   actions?: ReactNode;
+  documents?: ReactNode;
 };
 
-export function ProjectDetail({ detail, onOpenIssue, actions }: ProjectDetailProps) {
+export function ProjectDetail({ detail, onOpenIssue, actions, documents }: ProjectDetailProps) {
   const { project } = detail;
   return <article className="project-detail">
     <header className="project-detail-header">
@@ -38,6 +39,7 @@ export function ProjectDetail({ detail, onOpenIssue, actions }: ProjectDetailPro
       <strong>Cancellation reason</strong>
       <p>{project.cancelledReason}</p>
     </div>}
+    {documents}
     <section className="project-linked-list" aria-labelledby="project-detail-issues">
       <div className="project-section-heading" style={{ marginBottom: "var(--space-4)" }}>
         <div>

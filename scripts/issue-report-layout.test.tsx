@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { DocumentCoverageBadges } from "../src/client/components/projects/ProjectBadge";
 import {
   DEFAULT_ISSUE_COLUMNS,
   IssueColumnMenu,
@@ -10,8 +11,8 @@ import {
 } from "../src/client/components/IssueColumnMenu";
 
 test("keeps the report defaults focused on scanning with actions available", () => {
-  assert.deepEqual(DEFAULT_ISSUE_COLUMNS, ["issue", "name", "modules", "abaper", "cr", "status", "completeness", "actions"]);
-  assert.deepEqual(OPTIONAL_ISSUE_COLUMNS.map((column) => column.key), ["modules", "glpi", "crHelpdesk"]);
+  assert.deepEqual(DEFAULT_ISSUE_COLUMNS, ["issue", "name", "modules", "abaper", "cr", "documents", "status", "completeness", "actions"]);
+  assert.deepEqual(OPTIONAL_ISSUE_COLUMNS.map((column) => column.key), ["documents", "modules", "glpi", "crHelpdesk"]);
 });
 
 test("renders accessible optional column checkboxes", () => {
@@ -28,8 +29,8 @@ test("renders accessible optional column checkboxes", () => {
   assert.match(markup, /Modules/);
   assert.match(markup, /GLPI/);
   assert.match(markup, /CR Helpdesk/);
-  assert.equal((markup.match(/type="checkbox"/g) || []).length, 3);
-  assert.equal((markup.match(/checked=""/g) || []).length, 1);
+  assert.equal((markup.match(/type="checkbox"/g) || []).length, 4);
+  assert.equal((markup.match(/checked=""/g) || []).length, 2);
 });
 
 test("uses a controlled dual-pane workspace", () => {
@@ -48,4 +49,12 @@ test("provides an eligible Issue selection column and batch ZIP download action"
   assert.match(app, /Download CR Forms \(.zip\)/);
   assert.match(app, /issue\.issue_status !== "cancelled"/);
   assert.match(app, /Boolean\(issue\.primary_cr\)/);
+});
+
+test("shows document coverage per type without relying on colour alone", () => {
+  const markup = renderToStaticMarkup(<DocumentCoverageBadges coverage={{ total: 2, cr_user: 2, cr_transport: 1, uat: 0 }} />);
+  assert.match(markup, /CR User: archived/);
+  assert.match(markup, /Trans\. 1\/2/);
+  assert.match(markup, /UAT: no document yet/);
+  assert.equal(renderToStaticMarkup(<DocumentCoverageBadges coverage={null} />), "-");
 });

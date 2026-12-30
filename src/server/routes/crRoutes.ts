@@ -59,6 +59,7 @@ crRoutes.get("/issues/export", requirePermission("issue.export"), async (req, re
       completionStatus: stringQuery(req.query.completionStatus), q: stringQuery(req.query.q),
       requester: stringQuery(req.query.requester), abaper: stringQuery(req.query.abaper),
       crHelpdesk: stringQuery(req.query.crHelpdesk), cr: stringQuery(req.query.cr), glpi: stringQuery(req.query.glpi),
+      project: stringQuery(req.query.project),
       fromDate: stringQuery(req.query.fromDate), toDate: stringQuery(req.query.toDate)
     });
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -173,6 +174,7 @@ crRoutes.get("/issues", requirePermission("issue.view"), async (req, res, next) 
       crHelpdesk: stringQuery(req.query.crHelpdesk),
       cr: stringQuery(req.query.cr),
       glpi: stringQuery(req.query.glpi),
+      project: stringQuery(req.query.project),
       fromDate: stringQuery(req.query.fromDate),
       toDate: stringQuery(req.query.toDate),
       page: numberQuery(req.query.page, 1),

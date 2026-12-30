@@ -34,6 +34,9 @@ const inventory = {
     ["get", "/:id", "project.view"], ["post", "/", "project.create project.edit"], ["put", "/:id", "project.edit"],
     ["post", "/:id/cancel", "project.cancel_delete"], ["delete", "/:id", "project.cancel_delete"]
   ],
+  "projectDocumentRoutes.ts": [
+    ["get", "/", "project.view"], ["post", "/", "project.edit"], ["patch", "/:documentId", "project.edit"], ["get", "/:documentId", "project.view"]
+  ],
   "adminRoutes.ts": [
     ["get", "/people", "master_data.view"], ["post", "/people", "master_data.people"], ["put", "/people/:id", "master_data.people"],
     ["delete", "/people/:id", "master_data.people"], ["get", "/group-emails", "master_data.view"],
