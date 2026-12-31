@@ -1,7 +1,16 @@
 import { Router, type Request, type Response } from "express";
 import { hasPermission } from "../../shared/permissions.js";
-import { userFromId, type AuthUser } from "../auth/authService.js";
+import { userFromId, userFromOidcSub, type AuthUser } from "../auth/authService.js";
+import {
+  createGatewayVerifier,
+  GatewayAssertionError,
+  GATEWAY_CONNECTION_NAME,
+  GATEWAY_HEADER,
+  GATEWAY_PROBE_SUBJECT,
+  type GatewayIdentity
+} from "../auth/mcpGatewayAuth.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { config } from "../config.js";
 import { assertDatabaseConfigured } from "../db/pool.js";
 import {
   deleteUserMcpToken,
@@ -23,6 +32,7 @@ import {
 } from "../services/mcpService.js";
 
 export const mcpRoutes = Router();
+let verifyGatewayAssertion: ReturnType<typeof createGatewayVerifier> | undefined;
 
 function jsonRpcOk(id: unknown, result: unknown) {
   return { jsonrpc: "2.0", id: id ?? null, result };
@@ -65,11 +75,25 @@ async function authenticateMcpBearer(req: Request): Promise<{ token: McpTokenRec
   return { token, user };
 }
 
-/** Streamable HTTP JSON-RPC 2.0 MCP endpoint authenticated by per-user Bearer token. */
+/** Streamable HTTP MCP endpoint for Gateway assertions and per-user Bearer tokens. */
 mcpRoutes.post("/", async (req: Request, res: Response) => {
   try {
     await assertDatabaseConfigured();
-    const { token, user } = await authenticateMcpBearer(req);
+    const assertion = req.get(GATEWAY_HEADER);
+    let gateway: GatewayIdentity | undefined;
+    let token: McpTokenRecord | undefined;
+    let user: AuthUser | undefined;
+    if (assertion !== undefined) {
+      if (!config.oidc.enabled || !config.oidc.issuer) throw new GatewayAssertionError();
+      verifyGatewayAssertion ??= createGatewayVerifier({
+        issuerUrl: config.oidc.issuer,
+        serverName: config.oidc.gatewayServerName
+      });
+      gateway = await verifyGatewayAssertion(assertion);
+    } else {
+      ({ token, user } = await authenticateMcpBearer(req));
+    }
+
     const body = req.body;
     if (!body || typeof body !== "object") {
       res.status(400).json(jsonRpcErr(null, -32700, "Parse error"));
@@ -79,17 +103,26 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
     const method = typeof body.method === "string" ? body.method : "";
     const reqId = body.id;
     const params = (body.params && typeof body.params === "object" ? body.params : {}) as Record<string, any>;
-    const effectiveMode: McpPermissionMode =
-      token.permissionMode === "write" && canUserWriteMcp(user) ? "write" : "read";
+    if (gateway && method === "tools/call" && (
+      typeof params.name !== "string" || !params.name || gateway.tool !== params.name
+    )) {
+      throw new GatewayAssertionError("MCP Gateway assertion does not authorize this tool.");
+    }
+    if (gateway && gateway.subject !== GATEWAY_PROBE_SUBJECT &&
+      (method === "initialize" || method === "tools/list" || method === "tools/call")) {
+      user = await userFromOidcSub(gateway.subject);
+    }
+    const mode: McpPermissionMode = gateway?.mode ?? token?.permissionMode ?? "read";
 
     if (method === "initialize") {
-      const modulesText = user.oidcModules?.length ? user.oidcModules.join(",") : "ALL";
+      const modulesText = user?.oidcModules?.length ? user.oidcModules.join(",") : "ALL";
+      const effectiveMode = mode === "write" && user && canUserWriteMcp(user) ? "write" : "read";
       res.json(
         jsonRpcOk(reqId, {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: { name: "cr-management-mcp", version: "1.0.0" },
-          instructions: `Connected as ${user.username} (role=${user.role}, modules=${modulesText}, effective_mode=${effectiveMode}). Before creating, updating, or filling any Issue fields (issueName, problemAnalysis, impactAnalysis, DEV/QA/PRD participants like dev_tester/qa_tester/evaluators/approver, or timeline dates), ALWAYS call ai_get_instructions first to read the organization's extraction rules from Settings, and inspect GLPI (glpi_get_ticket) and emails (email_search) before asking the user for missing fields.`
+          instructions: user ? `Connected as ${user.username} (role=${user.role}, modules=${modulesText}, effective_mode=${effectiveMode}). Before creating, updating, or filling any Issue fields (issueName, problemAnalysis, impactAnalysis, DEV/QA/PRD participants like dev_tester/qa_tester/evaluators/approver, or timeline dates), ALWAYS call ai_get_instructions first to read the organization's extraction rules from Settings, and inspect GLPI (glpi_get_ticket) and emails (email_search) before asking the user for missing fields.` : undefined
         })
       );
       return;
@@ -106,7 +139,7 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
     }
 
     if (method === "tools/list") {
-      const tools = getAvailableMcpTools(user, token.permissionMode).map(({ name, description, inputSchema }) => ({
+      const tools = (user ? getAvailableMcpTools(user, mode) : []).map(({ name, description, inputSchema }) => ({
         name,
         description,
         inputSchema
@@ -116,6 +149,16 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
     }
 
     if (method === "tools/call") {
+      if (!user) {
+        res.json(jsonRpcOk(reqId, {
+          content: [{
+            type: "text",
+            text: "Akun Anda belum dikenal di CR Management. Masuk ke CR Management satu kali, lalu coba lagi."
+          }],
+          isError: true
+        }));
+        return;
+      }
       const toolName = String(params.name || "");
       const argumentsObj = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, any>;
       const clientApp = extractClientApp(req);
@@ -127,26 +170,29 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
         argsSummary = "{}";
       }
 
+      const audit = {
+        userId: user.id,
+        username: user.username,
+        tokenId: token?.id ?? null,
+        tokenName: token?.name ?? GATEWAY_CONNECTION_NAME,
+        clientApp,
+        clientIp,
+        toolName,
+        permissionMode: mode,
+        argumentsSummary: argsSummary
+      };
       const started = Date.now();
       try {
         const result = await executeMcpTool(
-          { user, tokenMode: token.permissionMode, clientIp },
+          { user, tokenMode: mode, clientIp },
           toolName,
           argumentsObj
         );
         const durationMs = Date.now() - started;
         await Promise.all([
-          touchMcpTokenUsage(token.id, toolName),
+          token && touchMcpTokenUsage(token.id, toolName),
           recordMcpAuditLog({
-            userId: user.id,
-            username: user.username,
-            tokenId: token.id,
-            tokenName: token.name,
-            clientApp,
-            clientIp,
-            toolName,
-            permissionMode: token.permissionMode,
-            argumentsSummary: argsSummary,
+            ...audit,
             status: "SUCCESS",
             resultSummary: "OK",
             durationMs
@@ -164,15 +210,7 @@ mcpRoutes.post("/", async (req: Request, res: Response) => {
         const message = err instanceof Error ? err.message : String(err);
         const isDenied = err instanceof McpPermissionError;
         await recordMcpAuditLog({
-          userId: user.id,
-          username: user.username,
-          tokenId: token.id,
-          tokenName: token.name,
-          clientApp,
-          clientIp,
-          toolName,
-          permissionMode: token.permissionMode,
-          argumentsSummary: argsSummary,
+          ...audit,
           status: isDenied ? "DENIED" : "ERROR",
           resultSummary: message.slice(0, 500),
           durationMs

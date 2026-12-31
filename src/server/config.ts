@@ -75,6 +75,7 @@ export const config = {
         ? boolEnv(process.env.OIDC_ENABLED, false)
         : Boolean((process.env.DASHBOARD_OIDC_ISSUER || "").trim()),
     issuer: (process.env.DASHBOARD_OIDC_ISSUER || "").trim().replace(/\/+$/, ""),
+    gatewayServerName: process.env.MCP_GATEWAY_SERVER_NAME?.trim() || "mcp-cr-management",
     clientId: (process.env.DASHBOARD_OIDC_CLIENT_ID || "").trim(),
     gatewayUrl: (process.env.DASHBOARD_MCP_GATEWAY_URL || "").trim().replace(/\/+$/, ""),
     dashboardDbUrl: (process.env.DASHBOARD_DB_URL || "").trim(),

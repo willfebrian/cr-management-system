@@ -66,9 +66,18 @@ export async function userFromToken(
 }
 export async function userFromId(userId: number): Promise<AuthUser | undefined> {
   if (!Number.isInteger(userId) || userId <= 0) return undefined;
-  const result = await pool.query(`SELECT u.id, u.username, u.role, u.must_change_password AS "mustChangePassword", u.last_login_at AS "lastLoginAt", u.display_name AS "displayName", u.oidc_position AS "oidcPosition", u.email, u.department, u.auth_source AS "authSource", u.oidc_sub AS "oidcSub", u.oidc_modules AS "oidcModules", coalesce(p.is_reminder, false) AS "isReminder" FROM app_users u LEFT JOIN issue_people p ON p.id = u.person_id WHERE u.id = $1 AND u.is_active = true AND u.deleted_at IS NULL`, [userId]);
-  const row = result.rows[0];
-  if (!row) return undefined;
+  return lookupActiveUser("u.id", userId);
+}
+
+export async function userFromOidcSub(sub: string): Promise<AuthUser | undefined> {
+  if (!sub.trim()) return undefined;
+  return lookupActiveUser("u.oidc_sub", sub);
+}
+
+async function lookupActiveUser(column: "u.id" | "u.oidc_sub", value: number | string): Promise<AuthUser | undefined> {
+  const result = await pool.query(`SELECT u.id, u.username, u.role, u.must_change_password AS "mustChangePassword", u.last_login_at AS "lastLoginAt", u.display_name AS "displayName", u.oidc_position AS "oidcPosition", u.email, u.department, u.auth_source AS "authSource", u.oidc_sub AS "oidcSub", u.oidc_modules AS "oidcModules", coalesce(p.is_reminder, false) AS "isReminder" FROM app_users u LEFT JOIN issue_people p ON p.id = u.person_id WHERE ${column} = $1 AND u.is_active = true AND u.deleted_at IS NULL LIMIT 2`, [value]);
+  if (result.rows.length !== 1) return undefined;
+  const [row] = result.rows;
   return { ...normalizeAuthUserRow(row), permissions: await listUserPermissions(Number(row.id)) };
 }
 export async function refreshSession(token: string | undefined) { if (!token) return undefined; const result = await pool.query(`UPDATE app_user_sessions s SET last_seen_at = now(), expires_at = CASE WHEN $2::boolean THEN 'infinity'::timestamptz ELSE LEAST(now() + make_interval(hours => $3), s.created_at + make_interval(hours => $4)) END FROM app_users u WHERE s.user_id = u.id AND s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.is_active = true AND u.deleted_at IS NULL RETURNING s.expires_at`, [tokenHash(token), config.auth.sessionPersistent, config.auth.sessionIdleHours, config.auth.sessionMaxLifetimeHours]); return result.rows[0]?.expires_at as Date | undefined; }
